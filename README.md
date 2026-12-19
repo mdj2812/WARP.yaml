@@ -33,7 +33,7 @@
    - 在 `设置`选项卡中，选择 `+ 添加绑定` > `KV 命名空间` > `添加绑定`，然后选择一个已有的命名空间或创建一个新的命名空间进行绑定。
      `变量名称`填写**KV**，然后点击 `添加绑定`即可。
 
-2. 给 Workers绑定 自定义域： 
+2. 给 Workers绑定 自定义域：
    - 在 workers控制台的 `域`选项卡，下方点击 `添加域名`。
    - 填入你已转入 CF 域名解析服务的次级域名，例如:`warp.google.com`后 点击`添加自定义域`，等待证书生效即可。
 
@@ -42,7 +42,7 @@
 
 ---
 
-### 🛠 Pages 上传 部署方法 
+### 🛠 Pages 上传 部署方法
 
 1. 部署 CF Pages：
    - 下载 [main.zip](https://github.com/CMToolbox/Warp.yaml/archive/refs/heads/main.zip) 文件，并点上 Star !!!
@@ -305,10 +305,14 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
 | GET | `/api/keys` | 是 | 导出完整凭证（**唯一含私钥的接口**） |
 | GET | `/sub?token=...` | token | 订阅配置；token 缺失/错误一律 404，不返回任何提示。按请求 UA 分流：UA 小写包含 `shadowrocket` 返回小火箭订阅（`wg://` / `masque://` 链接的 Base64 列表，`text/plain`），其余 UA 返回 mihomo YAML；来源 IP 为 IPv6（优先 `CF-Connecting-IP`，缺失回退 `X-Forwarded-For` 首项 / `X-Real-IP` 判定）时追加各协议 `ipv6s` 补充节点，否则保持原 IPv4 输出不变 |
 | GET | `/stats` | 否 | 公开统计（免鉴权、不读 KV）：实时拉取 `ips.json`（透传访问者请求的 `User-Agent`，请求未带 UA 时不主动设置）后返回 JSON，示例 `{"ok":true,"AmneziaWG":60,"MASQUE_H2":14,"MASQUE_H3":28,"total":102}` —— `AmneziaWG` / `MASQUE_H2` / `MASQUE_H3` 为各协议节点数（字段名即协议原名），`total` 为合计（`application/json; charset=utf-8`、`Cache-Control: no-store`）；`/api/stats` 为同义别名，只接受 GET / HEAD（HEAD 同头无正文），其它方法 405 |
+| GET | `/api/devices` | 是 | 附加设备列表（脱敏摘要：`id` / `name` / `addressV4` / `created`） |
+| POST | `/api/devices/add` | 是 | 注册一台附加设备（body `{"name":"手机2"}`；每次调用注册一份新的 WARP WireGuard 凭据） |
+| GET | `/api/devices/<id>/conf` | 是 | 该设备的 WireGuard conf：JSON `{ok,id,name,endpoint,conf}`；`?endpoint=host:port` 覆盖端点，`?raw=1` 返回纯 `text/plain` |
+| POST | `/api/devices/<id>/remove` | 是 | 删除附加设备（仅删本地记录；不影响主凭证与订阅） |
 | GET | `/admin` | 是 | 301 → `/admin/` |
 | GET | `/admin/*` | 是 | 反代 `ADMIN_RAW_BASE` 的静态资源（缓存 300s） |
 
-除 `/api/keys` 外，任何响应体都不会出现 `privateKey` 或设备 `token`，`deviceId` 一律脱敏成「前 8 位 + `...`」。
+除 `/api/keys` 与 `/api/devices/<id>/conf` 外，任何响应体都不会出现 `privateKey` 或设备 `token`，`deviceId` 一律脱敏成「前 8 位 + `...`」。
 
 ### 鉴权与订阅 token
 

@@ -39,9 +39,7 @@
         redirected: false,   // 已触发过会话失效跳转，避免重复跳转
         devices: [],         // 附加设备列表（脱敏摘要）
         deviceConf: null,    // 当前展开的设备 conf：{id, name, conf, endpoint}
-        renaming: null,      // 正在重命名的设备：{id, value}
-        endpointOptions: [], // 最近一次 conf 响应里的 Endpoint 候选
-        endpointProbe: null  // 端点探测快照：{ts, source, results}
+        renaming: null       // 正在重命名的设备：{id, value}
     };
 
     /* ------------------------------ DOM 引用 ------------------------------ */
@@ -112,7 +110,6 @@
         btnDevConfClose: $("btn-dev-conf-close"),
         devEndpoint: $("dev-endpoint"),
         btnDevEndpointApply: $("btn-dev-endpoint-apply"),
-        devProbeNote: $("dev-probe-note"),
 
         logList: $("log-list"),
         logCount: $("log-count"),
@@ -1879,15 +1876,6 @@
         }
     }
 
-    /** 下拉选项文案：有探测结果时带延迟 / 「不通」。 */
-    function endpointOptionLabel(v) {
-        var p = state.endpointProbe;
-        if (!p || !p.results || !Object.prototype.hasOwnProperty.call(p.results, v)) return v;
-        var ms = p.results[v];
-        if (ms === null || ms === undefined) return v + " · 不通";
-        return v + " · " + ms + " ms";
-    }
-
     /** 填 Endpoint 下拉框：默认项 + 端点候选；当前自定义值不在列表里时补一项。 */
     function fillEndpointOptions(current, options) {
         if (!el.devEndpoint) return;
@@ -1905,41 +1893,16 @@
             seen[v] = true;
             var opt = document.createElement("option");
             opt.value = v;
-            opt.textContent = endpointOptionLabel(v);
+            opt.textContent = v;
             el.devEndpoint.appendChild(opt);
         }
         if (current && !seen[current]) {
             var cust = document.createElement("option");
             cust.value = current;
-            cust.textContent = endpointOptionLabel(current) + "（自定义）";
+            cust.textContent = current + "（自定义）";
             el.devEndpoint.appendChild(cust);
         }
         el.devEndpoint.value = current || "";
-    }
-
-    /** 读取端点探测快照（外部探针写入），并更新备注行。 */
-    async function loadEndpointProbe() {
-        var probe = null;
-        try {
-            var r = await api("/api/endpoints/probe");
-            if (r.ok && r.body && r.body.probe) probe = r.body.probe;
-        } catch (e) { probe = null; }
-        state.endpointProbe = probe;
-
-        if (!el.devProbeNote) return;
-        if (probe && probe.ts) {
-            var d = new Date(probe.ts);
-            var pad = function (n) { return n < 10 ? "0" + n : "" + n; };
-            var t = d.getFullYear() + "-" + pad(d.getMonth() + 1) + "-" + pad(d.getDate()) + " " + pad(d.getHours()) + ":" + pad(d.getMinutes());
-            var okCount = 0;
-            var all = probe.results ? Object.keys(probe.results).length : 0;
-            if (probe.results) {
-                for (var k in probe.results) if (probe.results[k] !== null) okCount++;
-            }
-            el.devProbeNote.textContent = "端点探测：" + t + (probe.source ? "（" + probe.source + "）" : "") + " · 通 " + okCount + "/" + all;
-        } else {
-            el.devProbeNote.textContent = "端点探测：暂无数据（探针未上报）";
-        }
     }
 
     /** 把 Endpoint 下拉框的值应用到当前设备（save=1 持久化到设备记录）。 */
@@ -1958,8 +1921,7 @@
         state.deviceConf.endpoint = body.endpoint || "";
         state.deviceConf.savedEndpoint = body.savedEndpoint || "";
         state.deviceConf.conf = body.conf || "";
-        state.endpointOptions = body.endpoints || [];
-        fillEndpointOptions(state.deviceConf.savedEndpoint, state.endpointOptions);
+        fillEndpointOptions(state.deviceConf.savedEndpoint, body.endpoints || []);
         el.devConfText.textContent = state.deviceConf.conf;
         renderDeviceQr();
         log("Endpoint 已更新：" + (body.endpoint || ""), "ok");
@@ -1984,11 +1946,7 @@
         };
         el.devConfWrap.hidden = false;
         el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
-        state.endpointOptions = body.endpoints || [];
-        fillEndpointOptions(state.deviceConf.savedEndpoint, state.endpointOptions);
-        loadEndpointProbe().then(function () {
-            if (state.deviceConf) fillEndpointOptions(state.deviceConf.savedEndpoint, state.endpointOptions);
-        });
+        fillEndpointOptions(state.deviceConf.savedEndpoint, body.endpoints || []);
         el.devConfText.textContent = body.conf || "";
         renderDeviceQr();
         log("已载入设备「" + (body.name || id) + "」的 WireGuard conf", "info");

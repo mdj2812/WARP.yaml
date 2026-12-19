@@ -3573,16 +3573,51 @@ function renderDeviceConf(d, endpoint) {
     ].join("\n");
 }
 
-/** 设备 conf 的默认 Endpoint：AmneziaWG 端点配置展开出的第一条 ip:port。 */
+/** IPv4 CIDR 的确定性首主机地址（network+1；/31 /32 取 network），非法返回 null。 */
+function firstHostFromCidr(text) {
+    const m = /^([^/\s]+)\/(\d{1,2})$/.exec(String(text || "").trim());
+    if (!m) return null;
+    const base = parseIpv4(m[1]);
+    if (base === null) return null;
+    const prefix = Number(m[2]);
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > IPV4_PREFIX_MAX) return null;
+    const hostBits = IPV4_PREFIX_MAX - prefix;
+    const size = Math.pow(2, hostBits);
+    const hostMask = size - 1;
+    const network = (base & ~hostMask) >>> 0;
+    const first = prefix <= 30 ? network + 1 : network;
+    return formatIpv4(first >>> 0);
+}
+
+/**
+ * 设备 conf 的 Endpoint 候选列表（下拉框用）。
+ * 对 AmneziaWG 端点配置做**确定性**展开：CIDR 条目取网段首主机（network+1），
+ * 端口交叉 ports 列表（自带显式端口的条目只出 1 个）。这样每次刷新选项稳定，
+ * 不会像订阅生成那样随机取主机地址。
+ */
 async function deviceEndpointOptions(env, ua) {
     try {
         const endpoints = await resolveEndpoints(env, ua);
-        const list = expandEndpoints(PROTOCOL_AWG, null, endpoints);
+        const cfg = endpointConfig(PROTOCOL_AWG, endpoints) || {};
+        const rawIps = Array.isArray(cfg.ips) ? cfg.ips : [];
+        const rawPorts = Array.isArray(cfg.ports) && cfg.ports.length ? cfg.ports : [AWG_DEFAULT_PORT];
+
         const out = [];
         const seen = new Set();
-        for (const e of list) {
-            const s = `${e.ip}:${e.port}`;
+        const add = (host, port) => {
+            const s = `${host}:${port}`;
             if (!seen.has(s)) { seen.add(s); out.push(s); }
+        };
+
+        for (const entry of rawIps) {
+            const preset = explicitPortOf(entry);
+            let ip = parseEndpoint(entry, AWG_DEFAULT_PORT, { ip: AWG_DEFAULT_IP, port: AWG_DEFAULT_PORT }).ip;
+            if (ip.includes("/")) ip = firstHostFromCidr(ip) || AWG_DEFAULT_IP;
+            if (preset > 0) {
+                add(ip, preset);
+            } else {
+                for (const p of rawPorts) add(ip, normalizePort(p) || AWG_DEFAULT_PORT);
+            }
         }
         return out;
     } catch {

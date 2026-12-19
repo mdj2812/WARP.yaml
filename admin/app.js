@@ -38,7 +38,8 @@
         activeStep: null,    // 当前步骤 id（wg / masque）
         redirected: false,   // 已触发过会话失效跳转，避免重复跳转
         devices: [],         // 附加设备列表（脱敏摘要）
-        deviceConf: null     // 当前展开的设备 conf：{id, name, conf}
+        deviceConf: null,    // 当前展开的设备 conf：{id, name, conf, endpoint}
+        renaming: null       // 正在重命名的设备：{id, value}
     };
 
     /* ------------------------------ DOM 引用 ------------------------------ */
@@ -107,6 +108,8 @@
         devQrBox: $("dev-qr-box"),
         btnDevConfCopy: $("btn-dev-conf-copy"),
         btnDevConfClose: $("btn-dev-conf-close"),
+        devEndpoint: $("dev-endpoint"),
+        btnDevEndpointApply: $("btn-dev-endpoint-apply"),
 
         logList: $("log-list"),
         logCount: $("log-count"),
@@ -1744,6 +1747,11 @@
         }
         for (var i = 0; i < list.length; i++) {
             (function (d) {
+                if (state.renaming && state.renaming.id === d.id) {
+                    renderDeviceRenameRow(d);
+                    return;
+                }
+
                 var row = document.createElement("article");
                 row.className = "dev-card";
 
@@ -1760,6 +1768,12 @@
 
                 var acts = document.createElement("div");
                 acts.className = "dev-actions";
+
+                var bRename = document.createElement("button");
+                bRename.type = "button";
+                bRename.className = "mini-btn";
+                bRename.textContent = "改名";
+                bRename.addEventListener("click", function () { startDeviceRename(d); });
 
                 var bConf = document.createElement("button");
                 bConf.type = "button";
@@ -1781,6 +1795,7 @@
                     });
                 });
 
+                acts.appendChild(bRename);
                 acts.appendChild(bConf);
                 acts.appendChild(bDel);
                 row.appendChild(info);
@@ -1788,6 +1803,99 @@
                 el.devList.appendChild(row);
             })(list[i]);
         }
+    }
+
+    /** 设备卡片的内联「改名」编辑行（回车保存 / Esc 取消）。 */
+    function renderDeviceRenameRow(d) {
+        var row = document.createElement("article");
+        row.className = "dev-card";
+
+        var input = document.createElement("input");
+        input.className = "dev-input";
+        input.type = "text";
+        input.maxLength = 32;
+        input.value = (state.renaming && state.renaming.value) || d.name || "";
+        input.setAttribute("aria-label", "设备名");
+        input.addEventListener("keydown", function (ev) {
+            if (ev.key === "Enter") saveDeviceRename(d.id, input.value);
+            else if (ev.key === "Escape") cancelDeviceRename();
+        });
+
+        var acts = document.createElement("div");
+        acts.className = "dev-actions";
+
+        var bSave = document.createElement("button");
+        bSave.type = "button";
+        bSave.className = "mini-btn";
+        bSave.textContent = "保存";
+        bSave.addEventListener("click", function () { saveDeviceRename(d.id, input.value); });
+
+        var bCancel = document.createElement("button");
+        bCancel.type = "button";
+        bCancel.className = "mini-btn";
+        bCancel.textContent = "取消";
+        bCancel.addEventListener("click", cancelDeviceRename);
+
+        acts.appendChild(bSave);
+        acts.appendChild(bCancel);
+        row.appendChild(input);
+        row.appendChild(acts);
+        el.devList.appendChild(row);
+        try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
+    }
+
+    function startDeviceRename(d) {
+        state.renaming = { id: d.id, value: d.name || "" };
+        renderDevices();
+    }
+
+    function cancelDeviceRename() {
+        state.renaming = null;
+        renderDevices();
+    }
+
+    async function saveDeviceRename(id, value) {
+        var name = (value || "").trim();
+        if (!name) {
+            toast("设备名不能为空", "info");
+            return;
+        }
+        var r = await api("/api/devices/" + encodeURIComponent(id) + "/rename", { method: "POST", body: { name: name } });
+        if (!r.ok) {
+            log("重命名失败：" + errOf(r), "err");
+            toast("重命名失败：" + errOf(r), "err");
+            return;
+        }
+        state.renaming = null;
+        log("设备已重命名为「" + name + "」", "ok");
+        toast("设备已重命名", "ok");
+        await loadDevices();
+        if (state.deviceConf && state.deviceConf.id === id) {
+            state.deviceConf.name = name;
+            el.devConfTitle.textContent = name + " · WireGuard conf";
+        }
+    }
+
+    /** 把 Endpoint 输入框的值应用到当前设备（save=1 持久化到设备记录）。 */
+    async function applyDeviceEndpoint() {
+        if (!state.deviceConf) return;
+        var ep = (el.devEndpoint.value || "").trim();
+        var url = "/api/devices/" + encodeURIComponent(state.deviceConf.id) + "/conf";
+        url += ep ? "?endpoint=" + encodeURIComponent(ep) + "&save=1" : "?save=1";
+        var r = await api(url);
+        if (!r.ok) {
+            log("应用 Endpoint 失败：" + errOf(r), "err");
+            toast("应用 Endpoint 失败：" + errOf(r), "err");
+            return;
+        }
+        var body = r.body || {};
+        state.deviceConf.endpoint = body.endpoint || "";
+        state.deviceConf.conf = body.conf || "";
+        el.devEndpoint.value = body.endpoint || "";
+        el.devConfText.textContent = state.deviceConf.conf;
+        renderDeviceQr();
+        log("Endpoint 已更新：" + (body.endpoint || ""), "ok");
+        toast("Endpoint 已更新", "ok");
     }
 
     /** 展示某台设备的 conf（文本 + 二维码）。 */
@@ -1799,9 +1907,10 @@
             return;
         }
         var body = r.body || {};
-        state.deviceConf = { id: body.id || id, name: body.name || "", conf: body.conf || "" };
+        state.deviceConf = { id: body.id || id, name: body.name || "", conf: body.conf || "", endpoint: body.endpoint || "" };
         el.devConfWrap.hidden = false;
         el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
+        el.devEndpoint.value = body.endpoint || "";
         el.devConfText.textContent = body.conf || "";
         renderDeviceQr();
         log("已载入设备「" + (body.name || id) + "」的 WireGuard conf", "info");
@@ -1831,6 +1940,7 @@
     function closeDeviceConf() {
         state.deviceConf = null;
         el.devConfWrap.hidden = true;
+        el.devEndpoint.value = "";
         el.devConfText.textContent = "";
         el.devQrBox.textContent = "";
     }
@@ -1986,6 +2096,7 @@
 
         if (el.btnDevAdd) el.btnDevAdd.addEventListener("click", runSafely(addDevice));
         if (el.btnDevConfClose) el.btnDevConfClose.addEventListener("click", runSafely(closeDeviceConf));
+        if (el.btnDevEndpointApply) el.btnDevEndpointApply.addEventListener("click", runSafely(applyDeviceEndpoint));
         if (el.btnDevConfCopy) el.btnDevConfCopy.addEventListener("click", function () {
             copyDeviceConf(el.btnDevConfCopy);
         });

@@ -27,8 +27,9 @@
  *   GET  /api/keys            导出完整凭证（含私钥，仅管理员）
  *   GET  /api/devices         附加设备列表（脱敏摘要）
  *   POST /api/devices/add     注册一台附加设备（body: {name}）
- *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 可覆盖端点，?raw=1 返回纯文本）
+ *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 可覆盖端点，?save=1 持久化，?raw=1 返回纯文本）
  *   POST /api/devices/<id>/remove   删除附加设备（仅本地记录）
+ *   POST /api/devices/<id>/rename   重命名附加设备（body: {name}）
  *   GET  /sub?token=...       订阅配置（按 UA 分流：UA 含 shadowrocket 返回小火箭订阅，
  *                             其余返回 mihomo YAML；YAML 会附带 VPN Gate OpenVPN 落地节点，见第 8.2 节；
  *                             来源 IP 为 IPv6 时额外追加各协议 ipv6s 字段的补充节点（端口复用 ports），否则保持 IPv4 输出不变）
@@ -3544,6 +3545,7 @@ function deviceSummary(d) {
         id: d.id,
         name: d.name || "",
         addressV4: d.addressV4 || "",
+        endpoint: d.endpoint || "",
         created: Number(d.created) || 0,
     };
 }
@@ -3639,18 +3641,41 @@ async function handleDeviceAdd(env, request) {
 
 async function handleDeviceConf(env, url, id, ua) {
     const list = await readDevices(env);
-    const dev = list.find((d) => d.id === id);
-    if (!dev) return json({ ok: false, error: "设备不存在" }, 404);
+    const record = list.find((d) => d.id === id);
+    if (!record) return json({ ok: false, error: "设备不存在" }, 404);
 
     let endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint"));
-    if (!endpoint) endpoint = await defaultDeviceEndpoint(env, ua);
+    if (url.searchParams.get("save") === "1") {
+        // 保存自定义 Endpoint（空值表示清掉自定义、回落到默认端点）
+        if (endpoint) record.endpoint = endpoint;
+        else delete record.endpoint;
+        await saveDevices(env, list);
+    }
+    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || await defaultDeviceEndpoint(env, ua);
 
-    const conf = renderDeviceConf(dev, endpoint);
+    const conf = renderDeviceConf(record, endpoint);
 
     if (url.searchParams.get("raw") === "1") {
         return new Response(conf, { status: 200, headers: TEXT_HEADERS });
     }
-    return json({ ok: true, id: dev.id, name: dev.name || "", endpoint, conf });
+    return json({ ok: true, id: record.id, name: record.name || "", endpoint, conf });
+}
+
+async function handleDeviceRename(env, request, id) {
+    let payload = {};
+    try { payload = await request.json(); } catch { payload = {}; }
+    if (!payload || typeof payload !== "object") payload = {};
+
+    const rawName = String(payload.name === null || payload.name === undefined ? "" : payload.name).trim();
+    if (!rawName) return json({ ok: false, error: "设备名不能为空" }, 400);
+    const name = rawName.slice(0, 32);
+
+    const list = await readDevices(env);
+    const dev = list.find((d) => d.id === id);
+    if (!dev) return json({ ok: false, error: "设备不存在" }, 404);
+    dev.name = name;
+    await saveDevices(env, list);
+    return json({ ok: true, device: deviceSummary(dev) });
 }
 
 async function handleDeviceRemove(env, id) {
@@ -3893,6 +3918,10 @@ export default {
                     if (rest.length === 2 && rest[1] === "remove") {
                         if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
                         return await handleDeviceRemove(env, id);
+                    }
+                    if (rest.length === 2 && rest[1] === "rename") {
+                        if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                        return await handleDeviceRename(env, request, id);
                     }
                 }
                 return json({ ok: false, error: "未知接口" }, 404);

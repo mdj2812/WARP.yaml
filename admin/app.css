@@ -3077,3 +3077,18 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     max-height: 240px;
     overflow: auto;
 }
+
+.dev-endpoint-row {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    flex-wrap: wrap;
+    margin-top: 10px;
+}
+
+.dev-endpoint-input {
+    flex: 1 1 200px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 13px;
+    padding: 6px 10px;
+}

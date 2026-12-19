@@ -40,7 +40,8 @@
         devices: [],         // 附加设备列表（脱敏摘要）
         deviceConf: null,    // 当前展开的设备 conf：{id, name, conf, endpoint}
         renaming: null,      // 正在重命名的设备：{id, value}
-        endpointColos: {}    // host -> colo 三字码（家里实测，服务端常量）
+        endpointColos: {},   // host -> colo 三字码（家里实测，服务端常量）
+        defaultEndpoint: ""  // 服务端 DEVICE_DEFAULT_ENDPOINT（默认选项文案用）
     };
 
     /* ------------------------------ DOM 引用 ------------------------------ */
@@ -1904,7 +1905,7 @@
         el.devEndpoint.textContent = "";
         var def = document.createElement("option");
         def.value = "";
-        def.textContent = "默认（自动）";
+        def.textContent = state.defaultEndpoint ? "默认（自动）· " + state.defaultEndpoint : "默认（自动）";
         el.devEndpoint.appendChild(def);
 
         var seen = { "": true };
@@ -1944,6 +1945,7 @@
         state.deviceConf.savedEndpoint = body.savedEndpoint || "";
         state.deviceConf.conf = body.conf || "";
         state.endpointColos = body.endpointColos || {};
+        state.defaultEndpoint = body.defaultEndpoint || "";
         fillEndpointOptions(state.deviceConf.savedEndpoint, body.endpoints || []);
         el.devConfText.textContent = state.deviceConf.conf;
         renderDeviceQr();
@@ -1970,6 +1972,7 @@
         el.devConfWrap.hidden = false;
         el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
         state.endpointColos = body.endpointColos || {};
+        state.defaultEndpoint = body.defaultEndpoint || "";
         fillEndpointOptions(state.deviceConf.savedEndpoint, body.endpoints || []);
         el.devConfText.textContent = body.conf || "";
         renderDeviceQr();

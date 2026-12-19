@@ -3615,6 +3615,10 @@ const DEVICE_ENDPOINT_COLOS = {
     "engage.cloudflareclient.com": "LAX"   // DNS 解析到 162.159.192.1
 };
 
+// 设备 conf 的默认 Endpoint（「默认（自动）」用的）：官方 WARP 客户端同款域名，
+// DNS 解析到 CF anycast 池（当前 162.159.192.1），不用写死单个 IP。
+const DEVICE_DEFAULT_ENDPOINT = "engage.cloudflareclient.com:4500";
+
 async function deviceEndpointOptions(env, ua) {
     try {
         const endpoints = await resolveEndpoints(env, ua);
@@ -3715,14 +3719,14 @@ async function handleDeviceConf(env, url, id, ua) {
         else delete record.endpoint;
         await saveDevices(env, list);
     }
-    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || options[0] || `${AWG_DEFAULT_IP}:${AWG_DEFAULT_PORT}`;
+    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || DEVICE_DEFAULT_ENDPOINT;
 
     const conf = renderDeviceConf(record, endpoint);
 
     if (url.searchParams.get("raw") === "1") {
         return new Response(conf, { status: 200, headers: TEXT_HEADERS });
     }
-    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, savedEndpoint: record.endpoint || "", endpointColos: DEVICE_ENDPOINT_COLOS, conf });
+    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, savedEndpoint: record.endpoint || "", endpointColos: DEVICE_ENDPOINT_COLOS, defaultEndpoint: DEVICE_DEFAULT_ENDPOINT, conf });
 }
 
 async function handleDeviceRename(env, request, id) {

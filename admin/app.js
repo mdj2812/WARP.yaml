@@ -1936,7 +1936,7 @@
             if (probe.results) {
                 for (var k in probe.results) if (probe.results[k] !== null) okCount++;
             }
-            el.devProbeNote.textContent = "端点探测：" + t + (probe.source ? " · " + probe.source : "") + " · 通 " + okCount + "/" + all;
+            el.devProbeNote.textContent = "端点探测：" + t + (probe.source ? "（" + probe.source + "）" : "") + " · 通 " + okCount + "/" + all;
         } else {
             el.devProbeNote.textContent = "端点探测：暂无数据（探针未上报）";
         }

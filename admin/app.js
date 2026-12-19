@@ -1899,19 +1899,17 @@
         return colo ? v + " · " + coloName(colo) : v;
     }
 
-    /** 填 Endpoint 下拉框：默认项 + 端点候选；当前自定义值不在列表里时补一项。 */
+    /** 填 Endpoint 下拉框：列出端点候选（默认的域名排最前）；当前自定义值不在列表里时补一项。 */
     function fillEndpointOptions(current, options) {
         if (!el.devEndpoint) return;
         el.devEndpoint.textContent = "";
-        var def = document.createElement("option");
-        def.value = "";
-        def.textContent = state.defaultEndpoint ? "默认（自动）· " + state.defaultEndpoint : "默认（自动）";
-        el.devEndpoint.appendChild(def);
 
-        var seen = { "": true };
-        var list = options || [];
-        for (var i = 0; i < list.length; i++) {
-            var v = String(list[i] || "");
+        // 候选去重；默认 endpoint（engage 域名）若在列表里则挪到最前
+        var raw = options || [];
+        if (state.defaultEndpoint) raw = [state.defaultEndpoint].concat(raw);
+        var seen = {};
+        for (var i = 0; i < raw.length; i++) {
+            var v = String(raw[i] || "");
             if (!v || seen[v]) continue;
             seen[v] = true;
             var opt = document.createElement("option");
@@ -1925,7 +1923,8 @@
             cust.textContent = endpointOptionLabel(current) + "（自定义）";
             el.devEndpoint.appendChild(cust);
         }
-        el.devEndpoint.value = current || "";
+        // 没保存过 endpoint 的设备：下拉显示生效的默认值
+        el.devEndpoint.value = current || state.defaultEndpoint || "";
     }
 
     /** 把 Endpoint 下拉框的值应用到当前设备（save=1 持久化到设备记录）。 */

@@ -1787,7 +1787,7 @@
                 nm.textContent = d.name || "未命名设备";
                 var meta = document.createElement("p");
                 meta.className = "cred-sub";
-                meta.textContent = (d.addressV4 ? d.addressV4 + " · " : "") + fmtDateTime(d.created);
+                meta.textContent = (d.deviceId ? d.deviceId + " · " : "") + fmtDateTime(d.created);
                 nameWrap.appendChild(nm);
                 nameWrap.appendChild(meta);
                 head.appendChild(badge);

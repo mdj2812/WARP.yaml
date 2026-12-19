@@ -1796,7 +1796,7 @@
                 var acts = document.createElement("div");
                 acts.className = "dev-actions";
 
-                var bRename = devIconBtn("i-key", "改名");
+                var bRename = devIconBtn("i-edit", "改名");
                 bRename.setAttribute("aria-label", "重命名设备");
                 bRename.addEventListener("click", function () { startDeviceRename(d); });
 

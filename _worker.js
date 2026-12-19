@@ -3574,13 +3574,20 @@ function renderDeviceConf(d, endpoint) {
 }
 
 /** 设备 conf 的默认 Endpoint：AmneziaWG 端点配置展开出的第一条 ip:port。 */
-async function defaultDeviceEndpoint(env, ua) {
+async function deviceEndpointOptions(env, ua) {
     try {
         const endpoints = await resolveEndpoints(env, ua);
         const list = expandEndpoints(PROTOCOL_AWG, null, endpoints);
-        if (list.length) return `${list[0].ip}:${list[0].port}`;
-    } catch { /* 回退内置缺省 */ }
-    return `${AWG_DEFAULT_IP}:${AWG_DEFAULT_PORT}`;
+        const out = [];
+        const seen = new Set();
+        for (const e of list) {
+            const s = `${e.ip}:${e.port}`;
+            if (!seen.has(s)) { seen.add(s); out.push(s); }
+        }
+        return out;
+    } catch {
+        return [];
+    }
 }
 
 /** 校验 Endpoint 查询参数（host:port，仅允许常规字符；非法返回空串）。 */
@@ -3644,6 +3651,8 @@ async function handleDeviceConf(env, url, id, ua) {
     const record = list.find((d) => d.id === id);
     if (!record) return json({ ok: false, error: "设备不存在" }, 404);
 
+    const options = await deviceEndpointOptions(env, ua);
+
     let endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint"));
     if (url.searchParams.get("save") === "1") {
         // 保存自定义 Endpoint（空值表示清掉自定义、回落到默认端点）
@@ -3651,14 +3660,14 @@ async function handleDeviceConf(env, url, id, ua) {
         else delete record.endpoint;
         await saveDevices(env, list);
     }
-    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || await defaultDeviceEndpoint(env, ua);
+    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || options[0] || `${AWG_DEFAULT_IP}:${AWG_DEFAULT_PORT}`;
 
     const conf = renderDeviceConf(record, endpoint);
 
     if (url.searchParams.get("raw") === "1") {
         return new Response(conf, { status: 200, headers: TEXT_HEADERS });
     }
-    return json({ ok: true, id: record.id, name: record.name || "", endpoint, conf });
+    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, savedEndpoint: record.endpoint || "", conf });
 }
 
 async function handleDeviceRename(env, request, id) {

@@ -356,6 +356,50 @@
                 </div>
             </section>
 
+            <!-- 附加设备：额外的 WireGuard 设备凭据（每台一份 conf / 二维码） -->
+            <section class="panel" aria-label="附加设备">
+                <div class="panel-head">
+                    <div class="panel-title">
+                        <span class="panel-icon" aria-hidden="true"><svg class="icon"><use href="#i-nodes"></use></svg></span>
+                        <div>
+                            <h2>附加设备</h2>
+                            <p>每台设备一份独立 WireGuard 凭据，可导出 conf / 二维码</p>
+                        </div>
+                    </div>
+                    <span class="chip is-muted" id="dev-badge"><span class="chip-dot"></span><span id="dev-badge-text">读取中</span></span>
+                </div>
+
+                <div class="dev-add">
+                    <input class="dev-input" id="dev-name" type="text" maxlength="32" placeholder="设备名（如 手机2）" autocomplete="off" aria-label="新设备名称">
+                    <button class="btn btn-primary" id="btn-dev-add" type="button">
+                        <svg class="icon" aria-hidden="true"><use href="#i-import"></use></svg>
+                        <span>添加设备</span>
+                    </button>
+                </div>
+
+                <div class="dev-list" id="dev-list">
+                    <p class="dev-empty">还没有附加设备。输入名字点「添加设备」会注册一份新的 WARP WireGuard 凭据。</p>
+                </div>
+
+                <div class="dev-conf-wrap" id="dev-conf-wrap" hidden>
+                    <div class="key-label-row">
+                        <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg><span id="dev-conf-title">设备配置</span></span>
+                        <div class="key-actions">
+                            <button class="mini-btn" id="btn-dev-conf-copy" type="button">
+                                <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制 conf</span>
+                            </button>
+                            <button class="mini-btn" id="btn-dev-conf-close" type="button">
+                                <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg><span>关闭</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="dev-conf-grid">
+                        <div class="dev-qr-box" id="dev-qr-box"></div>
+                        <pre class="dev-conf-text" id="dev-conf-text"></pre>
+                    </div>
+                </div>
+            </section>
+
             <!-- 运行日志 -->
             <section class="panel panel-logs" aria-label="运行日志">
                 <div class="panel-head">

@@ -25,6 +25,10 @@
  *   POST /api/subtoken/reset  重置订阅 token
  *   POST /api/reg             注册 WARP 凭证
  *   GET  /api/keys            导出完整凭证（含私钥，仅管理员）
+ *   GET  /api/devices         附加设备列表（脱敏摘要）
+ *   POST /api/devices/add     注册一台附加设备（body: {name}）
+ *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 可覆盖端点，?raw=1 返回纯文本）
+ *   POST /api/devices/<id>/remove   删除附加设备（仅本地记录）
  *   GET  /sub?token=...       订阅配置（按 UA 分流：UA 含 shadowrocket 返回小火箭订阅，
  *                             其余返回 mihomo YAML；YAML 会附带 VPN Gate OpenVPN 落地节点，见第 8.2 节；
  *                             来源 IP 为 IPv6 时额外追加各协议 ipv6s 字段的补充节点（端口复用 ports），否则保持 IPv4 输出不变）
@@ -75,6 +79,10 @@ const KV_AUTH_FAIL = "auth:fail:";
 // VPN Gate 落地节点池快照：{at, nodes}（详见第 8.2 节）
 // v2：节点命名改为「<CC>住宅/机房-<n>」，旧 key（VPNGate-CC-n 命名）不再读取
 const KV_VPNGATE = "vpngate:pool:v2";
+// 附加设备（多设备管理）：数组 [{id, name, privateKey, publicKey, serverPublicKey, addressV4, addressV6, deviceId, token, warpEnabled, created}]
+// 主订阅凭据仍存 KV_WG / KV_MASQUE，与此列表互不影响。
+const KV_DEVICES = "warp:devices:v1";
+const DEVICES_MAX = 50;
 
 const COOKIE_NAME = "warp_auth";
 const COOKIE_MAX_AGE = 2592000;          // 30 天
@@ -3505,6 +3513,155 @@ async function handleKeys(env) {
     return json({ ok: true, wg: wg || null, masque: masque || null });
 }
 
+/* ------------------------------ 附加设备（多设备管理） ------------------------------ */
+
+/** 生成 8 位十六进制设备记录 id（避开已用 id）。 */
+function newDeviceRecordId(existing) {
+    for (let i = 0; i < 16; i++) {
+        const buf = new Uint8Array(4);
+        crypto.getRandomValues(buf);
+        let id = "";
+        for (let j = 0; j < buf.length; j++) id += buf[j].toString(16).padStart(2, "0");
+        if (!existing.some((d) => d.id === id)) return id;
+    }
+    return String(Date.now());
+}
+
+async function readDevices(env) {
+    const list = await kvJson(env, KV_DEVICES);
+    return Array.isArray(list)
+        ? list.filter((d) => d && typeof d === "object" && typeof d.id === "string")
+        : [];
+}
+
+async function saveDevices(env, list) {
+    await kvPutJson(env, KV_DEVICES, list);
+}
+
+/** 设备脱敏摘要（不含私钥 / token）。 */
+function deviceSummary(d) {
+    return {
+        id: d.id,
+        name: d.name || "",
+        addressV4: d.addressV4 || "",
+        created: Number(d.created) || 0,
+    };
+}
+
+/**
+ * 渲染某台附加设备的 WireGuard 配置文件文本。
+ * @param {object} d 设备记录（含 privateKey / serverPublicKey / addressV4）
+ * @param {string} endpoint host:port
+ * @returns {string} WireGuard .conf 文本
+ */
+function renderDeviceConf(d, endpoint) {
+    return [
+        "[Interface]",
+        `PrivateKey = ${d.privateKey}`,
+        `Address = ${(d.addressV4 || "172.16.0.2")}/32`,
+        "DNS = 1.1.1.1",
+        "MTU = 1280",
+        "",
+        "[Peer]",
+        `PublicKey = ${d.serverPublicKey || WG_SERVER_PUBLIC_KEY}`,
+        "AllowedIPs = 0.0.0.0/0",
+        `Endpoint = ${endpoint}`,
+        "PersistentKeepalive = 25",
+        "",
+    ].join("\n");
+}
+
+/** 设备 conf 的默认 Endpoint：AmneziaWG 端点配置展开出的第一条 ip:port。 */
+async function defaultDeviceEndpoint(env, ua) {
+    try {
+        const endpoints = await resolveEndpoints(env, ua);
+        const list = expandEndpoints(PROTOCOL_AWG, null, endpoints);
+        if (list.length) return `${list[0].ip}:${list[0].port}`;
+    } catch { /* 回退内置缺省 */ }
+    return `${AWG_DEFAULT_IP}:${AWG_DEFAULT_PORT}`;
+}
+
+/** 校验 Endpoint 查询参数（host:port，仅允许常规字符；非法返回空串）。 */
+function sanitizeDeviceEndpoint(value) {
+    const s = String(value === null || value === undefined ? "" : value).trim();
+    if (!s || s.length > 255 || /\s/.test(s)) return "";
+    return s;
+}
+
+async function handleDeviceList(env) {
+    const list = await readDevices(env);
+    return json({ ok: true, devices: list.map(deviceSummary) });
+}
+
+async function handleDeviceAdd(env, request) {
+    let payload = {};
+    try { payload = await request.json(); } catch { payload = {}; }
+    if (!payload || typeof payload !== "object") payload = {};
+
+    const rawName = String(payload.name === null || payload.name === undefined ? "" : payload.name).trim();
+    const name = rawName.slice(0, 32) || "未命名设备";
+
+    const list = await readDevices(env);
+    if (list.length >= DEVICES_MAX) {
+        return json({ ok: false, error: `附加设备数量已达上限（${DEVICES_MAX}）` }, 400);
+    }
+
+    const stats = { tries: 0 };
+    let dev;
+    try {
+        dev = await registerWireguard(stats);
+    } catch (e) {
+        const rateLimited = e && e.code === "RATE_LIMITED";
+        return json({
+            ok: false,
+            error: errText(e) || "注册失败",
+            code: (e && e.code) || "FAILED",
+        }, rateLimited ? 429 : 502);
+    }
+
+    const record = {
+        id: newDeviceRecordId(list),
+        name,
+        privateKey: dev.privateKey,
+        publicKey: dev.publicKey,
+        serverPublicKey: dev.serverPublicKey,
+        addressV4: dev.addressV4,
+        addressV6: dev.addressV6,
+        deviceId: dev.deviceId,
+        token: dev.token,
+        warpEnabled: dev.warpEnabled,
+        created: Date.now(),
+    };
+    list.push(record);
+    await saveDevices(env, list);
+    return json({ ok: true, device: deviceSummary(record) });
+}
+
+async function handleDeviceConf(env, url, id, ua) {
+    const list = await readDevices(env);
+    const dev = list.find((d) => d.id === id);
+    if (!dev) return json({ ok: false, error: "设备不存在" }, 404);
+
+    let endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint"));
+    if (!endpoint) endpoint = await defaultDeviceEndpoint(env, ua);
+
+    const conf = renderDeviceConf(dev, endpoint);
+
+    if (url.searchParams.get("raw") === "1") {
+        return new Response(conf, { status: 200, headers: TEXT_HEADERS });
+    }
+    return json({ ok: true, id: dev.id, name: dev.name || "", endpoint, conf });
+}
+
+async function handleDeviceRemove(env, id) {
+    const list = await readDevices(env);
+    const idx = list.findIndex((d) => d.id === id);
+    if (idx === -1) return json({ ok: false, error: "设备不存在" }, 404);
+    list.splice(idx, 1);
+    await saveDevices(env, list);
+    return json({ ok: true, id });
+}
+
 /**
  * 按请求 UA 判断是否为 Shadowrocket（小火箭）客户端。
  * 判定规则：UA 全小写后包含 "shadowrocket"（小火箭拉订阅时的 UA 含该词）。
@@ -3716,6 +3873,27 @@ export default {
                 if (pathname === "/api/keys") {
                     if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
                     return await handleKeys(env);
+                }
+                if (pathname === "/api/devices") {
+                    if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
+                    return await handleDeviceList(env);
+                }
+                if (pathname === "/api/devices/add") {
+                    if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                    return await handleDeviceAdd(env, request);
+                }
+                if (pathname.startsWith("/api/devices/")) {
+                    const rest = pathname.slice("/api/devices/".length).split("/");
+                    let id = "";
+                    try { id = decodeURIComponent(rest[0] || ""); } catch { id = ""; }
+                    if (rest.length === 2 && rest[1] === "conf") {
+                        if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
+                        return await handleDeviceConf(env, url, id, ua);
+                    }
+                    if (rest.length === 2 && rest[1] === "remove") {
+                        if (method !== "POST") return json({ ok: false, error: "请用 POST" }, 405);
+                        return await handleDeviceRemove(env, id);
+                    }
                 }
                 return json({ ok: false, error: "未知接口" }, 404);
             }

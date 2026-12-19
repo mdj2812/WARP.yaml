@@ -382,30 +382,32 @@
                     <p class="dev-empty">还没有附加设备。输入名字点「添加设备」会注册一份新的 WARP WireGuard 凭据。</p>
                 </div>
 
-                <!-- 展开时由 JS 挂进对应的设备卡片里（配置属于设备卡片，不是独立卡片） -->
-                <div class="dev-conf-wrap" id="dev-conf-wrap" hidden>
-                    <div class="dev-endpoint-row">
-                        <span class="key-label">Endpoint</span>
-                        <select class="dev-input dev-endpoint-input" id="dev-endpoint" aria-label="Endpoint"></select>
-                    </div>
-                    <div class="dev-conf-grid">
-                        <div class="key-label-row">
-                            <span class="key-label">WireGuard conf</span>
-                            <div class="key-actions">
-                                <button class="mini-btn" id="btn-dev-conf-copy" type="button">
-                                    <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制 conf</span>
-                                </button>
-                                <button class="mini-btn" id="btn-dev-conf-close" type="button">
-                                    <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg><span>收起</span>
-                                </button>
+                <!-- 设备 conf 面板模板：展开某台设备时 JS 克隆一份挂进它自己的卡片（每台设备独立面板，可多台同时展开） -->
+                <template id="dev-conf-tpl">
+                    <div class="dev-conf-wrap">
+                        <div class="dev-endpoint-row">
+                            <span class="key-label">Endpoint</span>
+                            <select class="dev-input dev-endpoint-input" aria-label="Endpoint"></select>
+                        </div>
+                        <div class="dev-conf-grid">
+                            <div class="key-label-row">
+                                <span class="key-label">WireGuard conf</span>
+                                <div class="key-actions">
+                                    <button class="mini-btn dev-conf-copy" type="button">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制 conf</span>
+                                    </button>
+                                    <button class="mini-btn dev-conf-close" type="button">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg><span>收起</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <div class="dev-conf-body">
+                                <div class="dev-qr-box"></div>
+                                <pre class="dev-conf-text"></pre>
                             </div>
                         </div>
-                        <div class="dev-conf-body">
-                            <div class="dev-qr-box" id="dev-qr-box"></div>
-                            <pre class="dev-conf-text" id="dev-conf-text"></pre>
-                        </div>
                     </div>
-                </div>
+                </template>
             </section>
 
             <!-- 运行日志 -->

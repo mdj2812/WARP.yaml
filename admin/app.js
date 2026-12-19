@@ -38,7 +38,7 @@
         activeStep: null,    // 当前步骤 id（wg / masque）
         redirected: false,   // 已触发过会话失效跳转，避免重复跳转
         devices: [],         // 附加设备列表（脱敏摘要）
-        deviceConf: null,    // 当前展开的设备 conf：{id, name, conf, endpoint}
+        deviceConfs: Object.create(null),  // 已展开的设备 conf（可多台同时展开）：id -> {id, name, conf, endpoint, panel}
         renaming: null,      // 正在重命名的设备：{id, value}
         endpointColos: {},   // host -> colo 三字码（家里实测，服务端常量）
         defaultEndpoint: ""  // 服务端 DEVICE_DEFAULT_ENDPOINT（默认选项文案用）
@@ -104,12 +104,6 @@
         devName: $("dev-name"),
         btnDevAdd: $("btn-dev-add"),
         devList: $("dev-list"),
-        devConfWrap: $("dev-conf-wrap"),
-        devConfText: $("dev-conf-text"),
-        devQrBox: $("dev-qr-box"),
-        btnDevConfCopy: $("btn-dev-conf-copy"),
-        btnDevConfClose: $("btn-dev-conf-close"),
-        devEndpoint: $("dev-endpoint"),
 
         logList: $("log-list"),
         logCount: $("log-count"),
@@ -1803,9 +1797,9 @@
                 var bConf = devIconBtn("i-qr", "配置");
                 bConf.setAttribute("aria-label", "查看设备配置");
                 bConf.addEventListener("click", function () {
-                    // 再点一次收起
-                    if (state.deviceConf && state.deviceConf.id === d.id) {
-                        closeDeviceConf();
+                    // 再点一次收起（每台设备的配置面板互相独立，可多台同时展开）
+                    if (state.deviceConfs[d.id]) {
+                        closeDeviceConf(d.id);
                         return;
                     }
                     loadDeviceConf(d.id).catch(function (e) {
@@ -1827,10 +1821,9 @@
                 row.appendChild(head);
                 row.appendChild(acts);
 
-                // 配置区归属设备卡片：展开的设备，把 conf 区嵌进它自己卡片内
-                if (state.deviceConf && state.deviceConf.id === d.id) {
-                    el.devConfWrap.hidden = false;
-                    row.appendChild(el.devConfWrap);
+                // 配置区归属设备卡片：展开的设备，把它的 conf 面板嵌进自己卡片内
+                if (state.deviceConfs[d.id]) {
+                    row.appendChild(state.deviceConfs[d.id].panel.wrap);
                 }
                 el.devList.appendChild(row);
             })(list[i]);
@@ -1878,9 +1871,8 @@
         acts.appendChild(bCancel);
         row.appendChild(head);
         row.appendChild(acts);
-        if (state.deviceConf && state.deviceConf.id === d.id) {
-            el.devConfWrap.hidden = false;
-            row.appendChild(el.devConfWrap);
+        if (state.deviceConfs[d.id]) {
+            row.appendChild(state.deviceConfs[d.id].panel.wrap);
         }
         el.devList.appendChild(row);
         try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
@@ -1912,9 +1904,7 @@
         log("设备已重命名为「" + name + "」", "ok");
         toast("设备已重命名", "ok");
         await loadDevices();
-        if (state.deviceConf && state.deviceConf.id === id) {
-            state.deviceConf.name = name;
-        }
+        if (state.deviceConfs[id]) state.deviceConfs[id].name = name;
     }
 
     /** colo 三字码 → 中文机房名（未知时回退原码）。 */
@@ -1939,9 +1929,10 @@
     }
 
     /** 填 Endpoint 下拉框：列出端点候选（默认的域名排最前）；当前自定义值不在列表里时补一项。 */
-    function fillEndpointOptions(current, options) {
-        if (!el.devEndpoint) return;
-        el.devEndpoint.textContent = "";
+    function fillEndpointOptions(panel, current, options) {
+        var sel = panel && panel.endpoint;
+        if (!sel) return;
+        sel.textContent = "";
 
         // 候选去重；默认 endpoint（engage 域名）若在列表里则挪到最前
         var raw = options || [];
@@ -1954,23 +1945,24 @@
             var opt = document.createElement("option");
             opt.value = v;
             opt.textContent = endpointOptionLabel(v);
-            el.devEndpoint.appendChild(opt);
+            sel.appendChild(opt);
         }
         if (current && !seen[current]) {
             var cust = document.createElement("option");
             cust.value = current;
             cust.textContent = endpointOptionLabel(current) + "（自定义）";
-            el.devEndpoint.appendChild(cust);
+            sel.appendChild(cust);
         }
         // 没保存过 endpoint 的设备：下拉显示生效的默认值
-        el.devEndpoint.value = current || state.defaultEndpoint || "";
+        sel.value = current || state.defaultEndpoint || "";
     }
 
     /** 切换 Endpoint → 立即重新渲染对应的 conf（只预览，不写入设备记录）。 */
-    async function previewDeviceEndpoint() {
-        if (!state.deviceConf) return;
-        var ep = (el.devEndpoint.value || "").trim();
-        var url = "/api/devices/" + encodeURIComponent(state.deviceConf.id) + "/conf";
+    async function previewDeviceEndpoint(id) {
+        var dc = state.deviceConfs[id];
+        if (!dc) return;
+        var ep = (dc.panel.endpoint.value || "").trim();
+        var url = "/api/devices/" + encodeURIComponent(id) + "/conf";
         if (ep) url += "?endpoint=" + encodeURIComponent(ep);
         var r = await api(url);
         if (!r.ok) {
@@ -1979,16 +1971,30 @@
             return;
         }
         var body = r.body || {};
-        state.deviceConf.endpoint = body.endpoint || "";
-        state.deviceConf.conf = body.conf || "";
+        dc.endpoint = body.endpoint || "";
+        dc.conf = body.conf || "";
         state.endpointColos = body.endpointColos || {};
         state.defaultEndpoint = body.defaultEndpoint || "";
-        el.devConfText.textContent = state.deviceConf.conf;
-        renderDeviceQr();
+        dc.panel.confText.textContent = dc.conf;
+        renderDeviceQr(dc);
         log("Endpoint 预览：" + (body.endpoint || ""), "info");
     }
 
-    /** 展示某台设备的 conf（文本 + 二维码）：挂进它的设备卡片里（内嵌展开）。 */
+    /** 从 #dev-conf-tpl 克隆一份独立的 conf 面板 DOM（每台设备一份，互不干扰）。 */
+    function createDeviceConfPanel() {
+        var tpl = document.getElementById("dev-conf-tpl");
+        var wrap = tpl.content.firstElementChild.cloneNode(true);
+        return {
+            wrap: wrap,
+            endpoint: wrap.querySelector(".dev-endpoint-input"),
+            confText: wrap.querySelector(".dev-conf-text"),
+            qrBox: wrap.querySelector(".dev-qr-box"),
+            copyBtn: wrap.querySelector(".dev-conf-copy"),
+            closeBtn: wrap.querySelector(".dev-conf-close")
+        };
+    }
+
+    /** 展示某台设备的 conf（文本 + 二维码）：挂进它的设备卡片里（内嵌展开，可多台同时展开）。 */
     async function loadDeviceConf(id) {
         var r = await api("/api/devices/" + encodeURIComponent(id) + "/conf");
         if (!r.ok) {
@@ -1997,79 +2003,90 @@
             return;
         }
         var body = r.body || {};
-        state.deviceConf = {
-            id: body.id || id,
+        var devId = body.id || id;
+        if (state.deviceConfs[devId]) return; // 已展开（并发点击去重）
+        var panel = createDeviceConfPanel();
+        var dc = {
+            id: devId,
             name: body.name || "",
             conf: body.conf || "",
-            endpoint: body.endpoint || ""
+            endpoint: body.endpoint || "",
+            panel: panel
         };
+        state.deviceConfs[devId] = dc;
+        panel.closeBtn.addEventListener("click", runSafely(function () { closeDeviceConf(devId); }));
+        panel.copyBtn.addEventListener("click", function () { copyDeviceConf(devId, panel.copyBtn); });
+        panel.endpoint.addEventListener("change", runSafely(function () { previewDeviceEndpoint(devId); }));
         state.endpointColos = body.endpointColos || {};
         state.defaultEndpoint = body.defaultEndpoint || "";
-        renderDevices(); // conf 区嵌进对应设备卡片（el.devConfWrap 随之移动）
-        fillEndpointOptions(state.deviceConf.endpoint, body.endpoints || []);
-        el.devConfText.textContent = body.conf || "";
-        renderDeviceQr();
+        renderDevices(); // 把这份面板嵌进对应设备卡片
+        fillEndpointOptions(panel, dc.endpoint, body.endpoints || []);
+        panel.confText.textContent = dc.conf;
+        renderDeviceQr(dc);
         log("已载入设备「" + (body.name || id) + "」的 WireGuard conf", "info");
     }
 
-    function renderDeviceQr() {
-        if (!el.devQrBox) return;
-        el.devQrBox.textContent = "";
-        if (!state.deviceConf || !state.deviceConf.conf) return;
+    function renderDeviceQr(dc) {
+        if (!dc || !dc.panel || !dc.panel.qrBox) return;
+        var qrBox = dc.panel.qrBox;
+        qrBox.textContent = "";
+        if (!dc.conf) return;
         if (!window.WarpQR || typeof window.WarpQR.toSvg !== "function") {
             log("二维码组件未加载，已跳过设备二维码生成", "err");
             return;
         }
         try {
-            var svg = window.WarpQR.toSvg(state.deviceConf.conf, {
+            var svg = window.WarpQR.toSvg(dc.conf, {
                 margin: 2,
                 scale: 5,
                 dark: "#11171e",
                 light: "#ffffff"
             });
-            el.devQrBox.innerHTML = svg;
+            qrBox.innerHTML = svg;
         } catch (e) {
             log("生成设备二维码失败：" + (e && e.message ? e.message : e), "err");
         }
-        syncDeviceQrSize();
+        syncDeviceQrSize(dc);
     }
 
     /**
      * 让二维码方块与右侧 conf 文本框等高（上下边界对齐）。
      * 二维码宽度会反过来影响 conf 文本是否换行 → 迭代到两边一致（最多 3 轮）。
-     * 窄屏（<=720px，conf 区会换行堆叠）时交回 CSS 的 170px 兜底尺寸。
+     * 窄屏（<=720px，conf 区换行堆叠）时交回 CSS 的 170px 兜底尺寸。
      */
-    function syncDeviceQrSize() {
-        if (!el.devQrBox || !el.devConfText) return;
+    function syncDeviceQrSize(dc) {
+        if (!dc || !dc.panel) return;
+        var qrBox = dc.panel.qrBox, confText = dc.panel.confText;
+        if (!qrBox || !confText) return;
         if (window.matchMedia("(max-width: 720px)").matches) {
-            el.devQrBox.style.width = "";
-            el.devQrBox.style.height = "";
+            qrBox.style.width = "";
+            qrBox.style.height = "";
             return;
         }
         for (var i = 0; i < 3; i++) {
-            var h = Math.round(el.devConfText.getBoundingClientRect().height);
+            var h = Math.round(confText.getBoundingClientRect().height);
             if (!h) return;
-            if (Math.round(el.devQrBox.getBoundingClientRect().height) === h) break;
-            el.devQrBox.style.width = h + "px";
-            el.devQrBox.style.height = h + "px";
+            if (Math.round(qrBox.getBoundingClientRect().height) === h) break;
+            qrBox.style.width = h + "px";
+            qrBox.style.height = h + "px";
         }
     }
 
-    function closeDeviceConf() {
-        state.deviceConf = null;
-        el.devConfWrap.hidden = true;
-        el.devEndpoint.value = "";
-        el.devConfText.textContent = "";
-        el.devQrBox.textContent = "";
-        renderDevices(); // 把 conf 区从卡片里拿掉
+    function closeDeviceConf(id) {
+        var dc = state.deviceConfs[id];
+        if (!dc) return;
+        delete state.deviceConfs[id];
+        if (dc.panel.wrap.parentNode) dc.panel.wrap.parentNode.removeChild(dc.panel.wrap);
+        renderDevices(); // 刷新设备卡片
     }
 
-    async function copyDeviceConf(btn) {
-        if (!state.deviceConf || !state.deviceConf.conf) {
+    async function copyDeviceConf(id, btn) {
+        var dc = state.deviceConfs[id];
+        if (!dc || !dc.conf) {
             toast("尚未载入设备配置", "info");
             return;
         }
-        var ok = await copyText(state.deviceConf.conf);
+        var ok = await copyText(dc.conf);
         if (ok) {
             log("设备 conf 已复制到剪贴板", "ok");
             toast("设备 conf 已复制", "ok");
@@ -2145,7 +2162,7 @@
         }
         log("设备「" + (d.name || d.id) + "」已删除", "ok");
         toast("设备已删除", "ok");
-        if (state.deviceConf && state.deviceConf.id === d.id) closeDeviceConf();
+        if (state.deviceConfs[d.id]) closeDeviceConf(d.id);
         await loadDevices();
     }
 
@@ -2214,13 +2231,10 @@
         el.btnClearLogs.addEventListener("click", runSafely(clearLogs));
 
         if (el.btnDevAdd) el.btnDevAdd.addEventListener("click", runSafely(addDevice));
-        if (el.btnDevConfClose) el.btnDevConfClose.addEventListener("click", runSafely(closeDeviceConf));
-        if (el.devEndpoint) el.devEndpoint.addEventListener("change", runSafely(previewDeviceEndpoint));
-        if (el.btnDevConfCopy) el.btnDevConfCopy.addEventListener("click", function () {
-            copyDeviceConf(el.btnDevConfCopy);
-        });
         window.addEventListener("resize", function () {
-            if (state.deviceConf) syncDeviceQrSize();
+            Object.keys(state.deviceConfs).forEach(function (id) {
+                syncDeviceQrSize(state.deviceConfs[id]);
+            });
         });
 
         var actions = document.querySelectorAll("[data-action]");

@@ -1733,6 +1733,24 @@
         renderDevices();
     }
 
+    /** 小按钮：mini-btn + 图标 + 文案（跟凭证卡里的 mini-btn 同款）。 */
+    function devIconBtn(icon, text) {
+        var b = document.createElement("button");
+        b.type = "button";
+        b.className = "mini-btn";
+        var svg = document.createElementNS(SVG_NS, "svg");
+        svg.setAttribute("class", "icon");
+        svg.setAttribute("aria-hidden", "true");
+        var use = document.createElementNS(SVG_NS, "use");
+        use.setAttribute("href", "#" + icon);
+        svg.appendChild(use);
+        var sp = document.createElement("span");
+        sp.textContent = text;
+        b.appendChild(svg);
+        b.appendChild(sp);
+        return b;
+    }
+
     /** 渲染附加设备列表与计数徽标。 */
     function renderDevices() {
         if (!el.devList) return;
@@ -1756,40 +1774,43 @@
                 var row = document.createElement("article");
                 row.className = "dev-card";
 
-                var info = document.createElement("div");
-                info.className = "dev-info";
+                // 头部沿用「WARP 凭证」卡片的结构：徽标 + 名称 + 副标题
+                var head = document.createElement("div");
+                head.className = "cred-head";
+                var badge = document.createElement("span");
+                badge.className = "cred-badge";
+                badge.setAttribute("aria-hidden", "true");
+                badge.textContent = "WG";
+                var nameWrap = document.createElement("div");
+                nameWrap.className = "cred-name-wrap";
                 var nm = document.createElement("h3");
-                nm.className = "dev-name";
+                nm.className = "cred-name";
                 nm.textContent = d.name || "未命名设备";
                 var meta = document.createElement("p");
-                meta.className = "dev-meta";
+                meta.className = "cred-sub";
                 meta.textContent = (d.addressV4 ? d.addressV4 + " · " : "") + fmtDateTime(d.created);
-                info.appendChild(nm);
-                info.appendChild(meta);
+                nameWrap.appendChild(nm);
+                nameWrap.appendChild(meta);
+                head.appendChild(badge);
+                head.appendChild(nameWrap);
 
                 var acts = document.createElement("div");
                 acts.className = "dev-actions";
 
-                var bRename = document.createElement("button");
-                bRename.type = "button";
-                bRename.className = "mini-btn";
-                bRename.textContent = "改名";
+                var bRename = devIconBtn("i-key", "改名");
+                bRename.setAttribute("aria-label", "重命名设备");
                 bRename.addEventListener("click", function () { startDeviceRename(d); });
 
-                var bConf = document.createElement("button");
-                bConf.type = "button";
-                bConf.className = "mini-btn";
-                bConf.textContent = "配置";
+                var bConf = devIconBtn("i-qr", "配置");
+                bConf.setAttribute("aria-label", "查看设备配置");
                 bConf.addEventListener("click", function () {
                     loadDeviceConf(d.id).catch(function (e) {
                         log("读取设备配置失败：" + (e && e.message ? e.message : e), "err");
                     });
                 });
 
-                var bDel = document.createElement("button");
-                bDel.type = "button";
-                bDel.className = "mini-btn";
-                bDel.textContent = "删除";
+                var bDel = devIconBtn("i-trash", "删除");
+                bDel.setAttribute("aria-label", "删除设备");
                 bDel.addEventListener("click", function () {
                     removeDevice(d).catch(function (e) {
                         log("删除设备失败：" + (e && e.message ? e.message : e), "err");
@@ -1799,7 +1820,7 @@
                 acts.appendChild(bRename);
                 acts.appendChild(bConf);
                 acts.appendChild(bDel);
-                row.appendChild(info);
+                row.appendChild(head);
                 row.appendChild(acts);
                 el.devList.appendChild(row);
             })(list[i]);
@@ -1811,8 +1832,17 @@
         var row = document.createElement("article");
         row.className = "dev-card";
 
+        var head = document.createElement("div");
+        head.className = "cred-head";
+        var badge = document.createElement("span");
+        badge.className = "cred-badge";
+        badge.setAttribute("aria-hidden", "true");
+        badge.textContent = "WG";
+        var nameWrap = document.createElement("div");
+        nameWrap.className = "cred-name-wrap";
+
         var input = document.createElement("input");
-        input.className = "dev-input";
+        input.className = "dev-input dev-rename-input";
         input.type = "text";
         input.maxLength = 32;
         input.value = (state.renaming && state.renaming.value) || d.name || "";
@@ -1821,25 +1851,22 @@
             if (ev.key === "Enter") saveDeviceRename(d.id, input.value);
             else if (ev.key === "Escape") cancelDeviceRename();
         });
+        nameWrap.appendChild(input);
+        head.appendChild(badge);
+        head.appendChild(nameWrap);
 
         var acts = document.createElement("div");
         acts.className = "dev-actions";
 
-        var bSave = document.createElement("button");
-        bSave.type = "button";
-        bSave.className = "mini-btn";
-        bSave.textContent = "保存";
+        var bSave = devIconBtn("i-check", "保存");
         bSave.addEventListener("click", function () { saveDeviceRename(d.id, input.value); });
 
-        var bCancel = document.createElement("button");
-        bCancel.type = "button";
-        bCancel.className = "mini-btn";
-        bCancel.textContent = "取消";
+        var bCancel = devIconBtn("i-x", "取消");
         bCancel.addEventListener("click", cancelDeviceRename);
 
         acts.appendChild(bSave);
         acts.appendChild(bCancel);
-        row.appendChild(input);
+        row.appendChild(head);
         row.appendChild(acts);
         el.devList.appendChild(row);
         try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }

@@ -27,7 +27,7 @@
  *   GET  /api/keys            导出完整凭证（含私钥，仅管理员）
  *   GET  /api/devices         附加设备列表（脱敏摘要）
  *   POST /api/devices/add     注册一台附加设备（body: {name}）
- *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 可覆盖端点，?save=1 持久化，?raw=1 返回纯文本）
+ *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 指定端点（不保存），?raw=1 返回纯文本）
  *   POST /api/devices/<id>/remove   删除附加设备（仅本地记录）
  *   POST /api/devices/<id>/rename   重命名附加设备（body: {name}）
  *   GET  /sub?token=...       订阅配置（按 UA 分流：UA 含 shadowrocket 返回小火箭订阅，
@@ -3545,7 +3545,6 @@ function deviceSummary(d) {
         id: d.id,
         name: d.name || "",
         addressV4: d.addressV4 || "",
-        endpoint: d.endpoint || "",
         created: Number(d.created) || 0,
     };
 }
@@ -3712,21 +3711,15 @@ async function handleDeviceConf(env, url, id, ua) {
 
     const options = await deviceEndpointOptions(env, ua);
 
-    let endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint"));
-    if (url.searchParams.get("save") === "1") {
-        // 保存自定义 Endpoint（空值表示清掉自定义、回落到默认端点）
-        if (endpoint) record.endpoint = endpoint;
-        else delete record.endpoint;
-        await saveDevices(env, list);
-    }
-    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || DEVICE_DEFAULT_ENDPOINT;
+    // Endpoint 不保存：只用下拉框当前选的值（?endpoint=），缺省用内置默认域名，实时渲染对应 conf
+    const endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint")) || DEVICE_DEFAULT_ENDPOINT;
 
     const conf = renderDeviceConf(record, endpoint);
 
     if (url.searchParams.get("raw") === "1") {
         return new Response(conf, { status: 200, headers: TEXT_HEADERS });
     }
-    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, savedEndpoint: record.endpoint || "", endpointColos: DEVICE_ENDPOINT_COLOS, defaultEndpoint: DEVICE_DEFAULT_ENDPOINT, conf });
+    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, endpointColos: DEVICE_ENDPOINT_COLOS, defaultEndpoint: DEVICE_DEFAULT_ENDPOINT, conf });
 }
 
 async function handleDeviceRename(env, request, id) {

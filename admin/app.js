@@ -39,7 +39,8 @@
         redirected: false,   // 已触发过会话失效跳转，避免重复跳转
         devices: [],         // 附加设备列表（脱敏摘要）
         deviceConf: null,    // 当前展开的设备 conf：{id, name, conf, endpoint}
-        renaming: null       // 正在重命名的设备：{id, value}
+        renaming: null,      // 正在重命名的设备：{id, value}
+        endpointColos: {}    // host -> colo 三字码（家里实测，服务端常量）
     };
 
     /* ------------------------------ DOM 引用 ------------------------------ */
@@ -1876,6 +1877,27 @@
         }
     }
 
+    /** colo 三字码 → 中文机房名（未知时回退原码）。 */
+    var COLO_NAMES = {
+        LAX: "洛杉矶", SJC: "圣何塞", HKG: "香港", NRT: "东京", KIX: "大阪", SIN: "新加坡",
+        ICN: "首尔", TPE: "台北", FRA: "法兰克福", AMS: "阿姆斯特丹", LHR: "伦敦",
+        CDG: "巴黎", DME: "莫斯科", SYD: "悉尼", EWR: "纽瓦克", IAD: "华盛顿",
+        ORD: "芝加哥", DFW: "达拉斯", SEA: "西雅图", YVR: "温哥华", YYZ: "多伦多",
+        VIE: "维也纳", HEL: "赫尔辛基"
+    };
+
+    function coloName(code) {
+        return COLO_NAMES[code] ? COLO_NAMES[code] + "(" + code + ")" : code;
+    }
+
+    /** 下拉选项文案：ip:port · 机房位置（如 洛杉矶(LAX)）。 */
+    function endpointOptionLabel(v) {
+        var idx = v.lastIndexOf(":");
+        var host = idx > 0 ? v.slice(0, idx) : v;
+        var colo = state.endpointColos && state.endpointColos[host];
+        return colo ? v + " · " + coloName(colo) : v;
+    }
+
     /** 填 Endpoint 下拉框：默认项 + 端点候选；当前自定义值不在列表里时补一项。 */
     function fillEndpointOptions(current, options) {
         if (!el.devEndpoint) return;
@@ -1893,13 +1915,13 @@
             seen[v] = true;
             var opt = document.createElement("option");
             opt.value = v;
-            opt.textContent = v;
+            opt.textContent = endpointOptionLabel(v);
             el.devEndpoint.appendChild(opt);
         }
         if (current && !seen[current]) {
             var cust = document.createElement("option");
             cust.value = current;
-            cust.textContent = current + "（自定义）";
+            cust.textContent = endpointOptionLabel(current) + "（自定义）";
             el.devEndpoint.appendChild(cust);
         }
         el.devEndpoint.value = current || "";
@@ -1921,6 +1943,7 @@
         state.deviceConf.endpoint = body.endpoint || "";
         state.deviceConf.savedEndpoint = body.savedEndpoint || "";
         state.deviceConf.conf = body.conf || "";
+        state.endpointColos = body.endpointColos || {};
         fillEndpointOptions(state.deviceConf.savedEndpoint, body.endpoints || []);
         el.devConfText.textContent = state.deviceConf.conf;
         renderDeviceQr();
@@ -1946,6 +1969,7 @@
         };
         el.devConfWrap.hidden = false;
         el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
+        state.endpointColos = body.endpointColos || {};
         fillEndpointOptions(state.deviceConf.savedEndpoint, body.endpoints || []);
         el.devConfText.textContent = body.conf || "";
         renderDeviceQr();

@@ -3595,6 +3595,26 @@ function firstHostFromCidr(text) {
  * 端口交叉 ports 列表（自带显式端口的条目只出 1 个）。这样每次刷新选项稳定，
  * 不会像订阅生成那样随机取主机地址。
  */
+// 各 WARP 入口 host 的 colo（2026-12-19 从家里 99.1 以家宽视角实测：https://<ip>/cdn-cgi/trace，SNI=cloudflare.com）。
+// anycast 网络下你落到哪个 colo 取决于你的网络到 CF 的路由 —— 换个网络/运营商可能不同，仅当参考。
+const DEVICE_ENDPOINT_COLOS = {
+    "8.6.112.1": "SJC",
+    "8.35.211.1": "SJC",
+    "8.39.125.1": "LAX",
+    "8.39.204.1": "LAX",
+    "8.39.214.1": "LAX",
+    "8.47.69.1": "LAX",
+    "162.159.192.1": "LAX",
+    "162.159.195.1": "SJC",
+    "188.114.96.1": "LAX",
+    "188.114.97.1": "SJC",
+    "188.114.98.1": "LAX",
+    "188.114.99.1": "LAX",
+    "162.159.198.1": "LAX",
+    "162.159.199.1": "LAX",
+    "engage.cloudflareclient.com": "LAX"   // DNS 解析到 162.159.192.1
+};
+
 async function deviceEndpointOptions(env, ua) {
     try {
         const endpoints = await resolveEndpoints(env, ua);
@@ -3702,7 +3722,7 @@ async function handleDeviceConf(env, url, id, ua) {
     if (url.searchParams.get("raw") === "1") {
         return new Response(conf, { status: 200, headers: TEXT_HEADERS });
     }
-    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, savedEndpoint: record.endpoint || "", conf });
+    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, savedEndpoint: record.endpoint || "", endpointColos: DEVICE_ENDPOINT_COLOS, conf });
 }
 
 async function handleDeviceRename(env, request, id) {

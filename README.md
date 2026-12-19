@@ -422,7 +422,7 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
 | POST | `/api/chain` | 是 | 添加链式落地节点：自定义 `{source:"custom", name, protocol, host, port, username?, password?, verifyToken?}`；CM 代理池 `{source:"cm", baseName, protocol, host, port, username?, password?, verifyToken?}`（自动编号）。携带有效 `verifyToken` 时免重复验证，**没有 / 无效 / 过期的 `verifyToken` 一律由后端重新执行代理验证**（`source` 只影响命名）；成功 `{ok:true, node}`，冲突 409（`NAME_CONFLICT` / `DUPLICATE_PROXY`），验证失败 400（`CHECK_FAILED`） |
 | PATCH | `/api/chain` | 是 | 重排链式落地节点顺序：请求 `{order:["id1","id2",...]}`（必须是当前全部节点 id 的完整无重复集合），按该顺序写回 `chain:nodes:v1`；成功 `{ok:true, nodes:[...]}`，非法入参 400 `INVALID_ORDER`，集合不完整 / 重复 / 未知 id 409 `ORDER_MISMATCH`，KV 读失败或损坏 500（不覆盖存量） |
 | DELETE | `/api/chain?id=<id>` | 是 | 删除指定链式落地节点：成功 `{ok:true}`，不存在 404 |
-| GET | `/api/devices` | 是 | 附加设备列表（脱敏摘要：`id` / `name` / `addressV4` / `created`） |
+| GET | `/api/devices` | 是 | 附加设备列表（脱敏摘要：`id` / `name` / `deviceId`（前 8 位脱敏）/ `addressV4` / `created`） |
 | POST | `/api/devices/add` | 是 | 注册一台附加设备（body `{"name":"手机2"}`；每次调用注册一份新的 WARP WireGuard 凭据） |
 | GET | `/api/devices/<id>/conf` | 是 | 该设备的 WireGuard conf：JSON `{ok,id,name,endpoint,endpoints,defaultEndpoint,conf}`；`?endpoint=host:port` 指定端点（不保存，缺省 = `engage.cloudflareclient.com:4500`），`?raw=1` 返回纯 `text/plain` |
 | POST | `/api/devices/<id>/remove` | 是 | 删除附加设备（仅删本地记录；不影响主凭证与订阅） |

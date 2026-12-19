@@ -2507,10 +2507,6 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         grid-template-columns: minmax(0, 1fr);
     }
 
-    .dev-list {
-        grid-template-columns: minmax(0, 1fr);
-    }
-
     .stats-grid {
         grid-template-columns: repeat(2, minmax(0, 1fr));
     }
@@ -2995,8 +2991,8 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 }
 
 .dev-list {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    display: flex;
+    flex-direction: column;
     gap: 12px;
 }
 

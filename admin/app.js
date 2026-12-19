@@ -105,7 +105,6 @@
         btnDevAdd: $("btn-dev-add"),
         devList: $("dev-list"),
         devConfWrap: $("dev-conf-wrap"),
-        devConfTitle: $("dev-conf-title"),
         devConfText: $("dev-conf-text"),
         devQrBox: $("dev-qr-box"),
         btnDevConfCopy: $("btn-dev-conf-copy"),
@@ -1804,6 +1803,11 @@
                 var bConf = devIconBtn("i-qr", "配置");
                 bConf.setAttribute("aria-label", "查看设备配置");
                 bConf.addEventListener("click", function () {
+                    // 再点一次收起
+                    if (state.deviceConf && state.deviceConf.id === d.id) {
+                        closeDeviceConf();
+                        return;
+                    }
                     loadDeviceConf(d.id).catch(function (e) {
                         log("读取设备配置失败：" + (e && e.message ? e.message : e), "err");
                     });
@@ -1822,6 +1826,12 @@
                 acts.appendChild(bDel);
                 row.appendChild(head);
                 row.appendChild(acts);
+
+                // 配置区归属设备卡片：展开的设备，把 conf 区嵌进它自己卡片内
+                if (state.deviceConf && state.deviceConf.id === d.id) {
+                    el.devConfWrap.hidden = false;
+                    row.appendChild(el.devConfWrap);
+                }
                 el.devList.appendChild(row);
             })(list[i]);
         }
@@ -1868,6 +1878,10 @@
         acts.appendChild(bCancel);
         row.appendChild(head);
         row.appendChild(acts);
+        if (state.deviceConf && state.deviceConf.id === d.id) {
+            el.devConfWrap.hidden = false;
+            row.appendChild(el.devConfWrap);
+        }
         el.devList.appendChild(row);
         try { input.focus(); input.select(); } catch (e) { /* 忽略 */ }
     }
@@ -1900,7 +1914,6 @@
         await loadDevices();
         if (state.deviceConf && state.deviceConf.id === id) {
             state.deviceConf.name = name;
-            el.devConfTitle.textContent = name + " · WireGuard conf";
         }
     }
 
@@ -1975,7 +1988,7 @@
         log("Endpoint 预览：" + (body.endpoint || ""), "info");
     }
 
-    /** 展示某台设备的 conf（文本 + 二维码）。 */
+    /** 展示某台设备的 conf（文本 + 二维码）：挂进它的设备卡片里（内嵌展开）。 */
     async function loadDeviceConf(id) {
         var r = await api("/api/devices/" + encodeURIComponent(id) + "/conf");
         if (!r.ok) {
@@ -1990,10 +2003,9 @@
             conf: body.conf || "",
             endpoint: body.endpoint || ""
         };
-        el.devConfWrap.hidden = false;
-        el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
         state.endpointColos = body.endpointColos || {};
         state.defaultEndpoint = body.defaultEndpoint || "";
+        renderDevices(); // conf 区嵌进对应设备卡片（el.devConfWrap 随之移动）
         fillEndpointOptions(state.deviceConf.endpoint, body.endpoints || []);
         el.devConfText.textContent = body.conf || "";
         renderDeviceQr();
@@ -2027,6 +2039,7 @@
         el.devEndpoint.value = "";
         el.devConfText.textContent = "";
         el.devQrBox.textContent = "";
+        renderDevices(); // 把 conf 区从卡片里拿掉
     }
 
     async function copyDeviceConf(btn) {

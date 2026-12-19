@@ -381,15 +381,8 @@
                     <p class="dev-empty">还没有附加设备。输入名字点「添加设备」会注册一份新的 WARP WireGuard 凭据。</p>
                 </div>
 
+                <!-- 展开时由 JS 挂进对应的设备卡片里（配置属于设备卡片，不是独立卡片） -->
                 <div class="dev-conf-wrap" id="dev-conf-wrap" hidden>
-                    <div class="key-label-row">
-                        <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg><span id="dev-conf-title">设备配置</span></span>
-                        <div class="key-actions">
-                            <button class="mini-btn" id="btn-dev-conf-close" type="button">
-                                <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg><span>关闭</span>
-                            </button>
-                        </div>
-                    </div>
                     <div class="dev-endpoint-row">
                         <span class="key-label">Endpoint</span>
                         <select class="dev-input dev-endpoint-input" id="dev-endpoint" aria-label="Endpoint"></select>
@@ -402,6 +395,9 @@
                                 <div class="key-actions">
                                     <button class="mini-btn" id="btn-dev-conf-copy" type="button">
                                         <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制 conf</span>
+                                    </button>
+                                    <button class="mini-btn" id="btn-dev-conf-close" type="button">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg><span>收起</span>
                                     </button>
                                 </div>
                             </div>

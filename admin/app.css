@@ -3028,11 +3028,11 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 }
 
 .dev-conf-wrap {
-    margin-top: 14px;
-    padding: 12px;
-    border: 1px solid var(--line);
-    border-radius: 12px;
-    background: var(--surface-2);
+    /* 嵌在设备卡片内：不再自成一张卡，只用一条分隔线跟上方隔开 */
+    margin-top: 12px;
+    padding-top: 12px;
+    border-top: 1px solid var(--line);
+    min-width: 0;
 }
 
 .dev-conf-grid {

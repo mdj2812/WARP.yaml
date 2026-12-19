@@ -2543,11 +2543,22 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
         max-width: none;
     }
 
-    /* 窄屏 conf 区会换行：二维码退回固定 170 方图，别被拉伸 */
+    /* 窄屏：conf 文本框在上、二维码居中放在下方（不再夹在标题行与文本框之间） */
+    .dev-conf-body {
+        flex-direction: column;
+        align-items: stretch;
+    }
+
+    .dev-conf-text {
+        order: 1;
+        flex: 1 1 auto;
+    }
+
     .dev-qr-box {
+        order: 2;
         width: 170px;
         height: 170px;
-        align-self: flex-start;
+        align-self: center;
     }
 }
 

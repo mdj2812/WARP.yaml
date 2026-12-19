@@ -30,6 +30,8 @@
  *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 可覆盖端点，?save=1 持久化，?raw=1 返回纯文本）
  *   POST /api/devices/<id>/remove   删除附加设备（仅本地记录）
  *   POST /api/devices/<id>/rename   重命名附加设备（body: {name}）
+ *   GET  /api/endpoints/probe  端点探测快照（下拉框显示延迟用；外部探针写入）
+ *   POST /api/endpoints/probe  写入探测结果（body: {ts, source, results: {"ip:port": ms|null}}）
  *   GET  /sub?token=...       订阅配置（按 UA 分流：UA 含 shadowrocket 返回小火箭订阅，
  *                             其余返回 mihomo YAML；YAML 会附带 VPN Gate OpenVPN 落地节点，见第 8.2 节；
  *                             来源 IP 为 IPv6 时额外追加各协议 ipv6s 字段的补充节点（端口复用 ports），否则保持 IPv4 输出不变）
@@ -84,6 +86,8 @@ const KV_VPNGATE = "vpngate:pool:v2";
 // 主订阅凭据仍存 KV_WG / KV_MASQUE，与此列表互不影响。
 const KV_DEVICES = "warp:devices:v1";
 const DEVICES_MAX = 50;
+// 端点探测快照（外部探针 POST）：{ts, source, results: {"ip:port": ms | null}}，null=不通
+const KV_PROBE = "warp:probe:v1";
 
 const COOKIE_NAME = "warp_auth";
 const COOKIE_MAX_AGE = 2592000;          // 30 天
@@ -3731,6 +3735,45 @@ async function handleDeviceRemove(env, id) {
     return json({ ok: true, id });
 }
 
+/** 端点探测结果（由外部探针 POST 上来，比如家里 99.1 的 mihomo 批量 delay 测试）。 */
+async function handleProbeGet(env) {
+    const probe = await kvJson(env, KV_PROBE);
+    if (!probe || typeof probe !== "object") return json({ ok: true, probe: null });
+    return json({ ok: true, probe });
+}
+
+async function handleProbePost(env, request) {
+    let payload = {};
+    try { payload = await request.json(); } catch { payload = {}; }
+    if (!payload || typeof payload !== "object") payload = {};
+
+    const raw = payload.results && typeof payload.results === "object" ? payload.results : {};
+    const results = {};
+    let n = 0;
+    for (const k of Object.keys(raw)) {
+        if (!/^[0-9A-Za-z.\-:]{3,80}$/.test(k)) continue;
+        const v = raw[k];
+        if (v === null) {
+            results[k] = null;
+        } else {
+            const num = Number(v);
+            if (!Number.isFinite(num) || num < 0 || num > 60000) continue;
+            results[k] = Math.round(num);
+        }
+        n++;
+        if (n >= 500) break;
+    }
+
+    const ts = Number(payload.ts);
+    const probe = {
+        ts: Number.isFinite(ts) && ts > 0 ? Math.round(ts) : Date.now(),
+        source: String(payload.source || "").slice(0, 64),
+        results,
+    };
+    await kvPutJson(env, KV_PROBE, probe);
+    return json({ ok: true, probe });
+}
+
 /**
  * 按请求 UA 判断是否为 Shadowrocket（小火箭）客户端。
  * 判定规则：UA 全小写后包含 "shadowrocket"（小火箭拉订阅时的 UA 含该词）。
@@ -3942,6 +3985,11 @@ export default {
                 if (pathname === "/api/keys") {
                     if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);
                     return await handleKeys(env);
+                }
+                if (pathname === "/api/endpoints/probe") {
+                    if (method === "GET") return await handleProbeGet(env);
+                    if (method === "POST") return await handleProbePost(env, request);
+                    return json({ ok: false, error: "请用 GET/POST" }, 405);
                 }
                 if (pathname === "/api/devices") {
                     if (method !== "GET") return json({ ok: false, error: "请用 GET" }, 405);

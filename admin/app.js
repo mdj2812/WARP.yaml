@@ -93,7 +93,9 @@
         },
         devices: [],         // 附加设备列表（脱敏摘要）
         deviceConf: null,    // 当前展开的设备 conf：{id, name, conf, endpoint}
-        renaming: null       // 正在重命名的设备：{id, value}
+        renaming: null,      // 正在重命名的设备：{id, value}
+        endpointColos: {},   // host -> colo 三字码（家里实测，服务端常量）
+        defaultEndpoint: ""  // 服务端 DEVICE_DEFAULT_ENDPOINT（默认选项文案用）
     };
 
     /* ------------------------------ DOM 引用 ------------------------------ */
@@ -163,7 +165,6 @@
         btnDevConfCopy: $("btn-dev-conf-copy"),
         btnDevConfClose: $("btn-dev-conf-close"),
         devEndpoint: $("dev-endpoint"),
-        btnDevEndpointApply: $("btn-dev-endpoint-apply"),
 
         logList: $("log-list"),
         logCount: $("log-count"),
@@ -2084,26 +2085,75 @@
         }
     }
 
-    /** 把 Endpoint 输入框的值应用到当前设备（save=1 持久化到设备记录）。 */
-    async function applyDeviceEndpoint() {
+    /** colo 三字码 → 中文机房名（未知时回退原码）。 */
+    var COLO_NAMES = {
+        LAX: "洛杉矶", SJC: "圣何塞", HKG: "香港", NRT: "东京", KIX: "大阪", SIN: "新加坡",
+        ICN: "首尔", TPE: "台北", FRA: "法兰克福", AMS: "阿姆斯特丹", LHR: "伦敦",
+        CDG: "巴黎", DME: "莫斯科", SYD: "悉尼", EWR: "纽瓦克", IAD: "华盛顿",
+        ORD: "芝加哥", DFW: "达拉斯", SEA: "西雅图", YVR: "温哥华", YYZ: "多伦多",
+        VIE: "维也纳", HEL: "赫尔辛基"
+    };
+
+    function coloName(code) {
+        return COLO_NAMES[code] ? COLO_NAMES[code] + "(" + code + ")" : code;
+    }
+
+    /** 下拉选项文案：ip:port · 机房位置（如 洛杉矶(LAX)）。 */
+    function endpointOptionLabel(v) {
+        var idx = v.lastIndexOf(":");
+        var host = idx > 0 ? v.slice(0, idx) : v;
+        var colo = state.endpointColos && state.endpointColos[host];
+        return colo ? v + " · " + coloName(colo) : v;
+    }
+
+    /** 填 Endpoint 下拉框：列出端点候选（默认的域名排最前）；当前自定义值不在列表里时补一项。 */
+    function fillEndpointOptions(current, options) {
+        if (!el.devEndpoint) return;
+        el.devEndpoint.textContent = "";
+
+        // 候选去重；默认 endpoint（engage 域名）若在列表里则挪到最前
+        var raw = options || [];
+        if (state.defaultEndpoint) raw = [state.defaultEndpoint].concat(raw);
+        var seen = {};
+        for (var i = 0; i < raw.length; i++) {
+            var v = String(raw[i] || "");
+            if (!v || seen[v]) continue;
+            seen[v] = true;
+            var opt = document.createElement("option");
+            opt.value = v;
+            opt.textContent = endpointOptionLabel(v);
+            el.devEndpoint.appendChild(opt);
+        }
+        if (current && !seen[current]) {
+            var cust = document.createElement("option");
+            cust.value = current;
+            cust.textContent = endpointOptionLabel(current) + "（自定义）";
+            el.devEndpoint.appendChild(cust);
+        }
+        // 没保存过 endpoint 的设备：下拉显示生效的默认值
+        el.devEndpoint.value = current || state.defaultEndpoint || "";
+    }
+
+    /** 切换 Endpoint → 立即重新渲染对应的 conf（只预览，不写入设备记录）。 */
+    async function previewDeviceEndpoint() {
         if (!state.deviceConf) return;
         var ep = (el.devEndpoint.value || "").trim();
         var url = "/api/devices/" + encodeURIComponent(state.deviceConf.id) + "/conf";
-        url += ep ? "?endpoint=" + encodeURIComponent(ep) + "&save=1" : "?save=1";
+        if (ep) url += "?endpoint=" + encodeURIComponent(ep);
         var r = await api(url);
         if (!r.ok) {
-            log("应用 Endpoint 失败：" + errOf(r), "err");
-            toast("应用 Endpoint 失败：" + errOf(r), "err");
+            log("切换 Endpoint 失败：" + errOf(r), "err");
+            toast("切换 Endpoint 失败：" + errOf(r), "err");
             return;
         }
         var body = r.body || {};
         state.deviceConf.endpoint = body.endpoint || "";
         state.deviceConf.conf = body.conf || "";
-        el.devEndpoint.value = body.endpoint || "";
+        state.endpointColos = body.endpointColos || {};
+        state.defaultEndpoint = body.defaultEndpoint || "";
         el.devConfText.textContent = state.deviceConf.conf;
         renderDeviceQr();
-        log("Endpoint 已更新：" + (body.endpoint || ""), "ok");
-        toast("Endpoint 已更新", "ok");
+        log("Endpoint 预览：" + (body.endpoint || ""), "info");
     }
 
     /** 展示某台设备的 conf（文本 + 二维码）。 */
@@ -2115,10 +2165,17 @@
             return;
         }
         var body = r.body || {};
-        state.deviceConf = { id: body.id || id, name: body.name || "", conf: body.conf || "", endpoint: body.endpoint || "" };
+        state.deviceConf = {
+            id: body.id || id,
+            name: body.name || "",
+            conf: body.conf || "",
+            endpoint: body.endpoint || ""
+        };
         el.devConfWrap.hidden = false;
         el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
-        el.devEndpoint.value = body.endpoint || "";
+        state.endpointColos = body.endpointColos || {};
+        state.defaultEndpoint = body.defaultEndpoint || "";
+        fillEndpointOptions(state.deviceConf.endpoint, body.endpoints || []);
         el.devConfText.textContent = body.conf || "";
         renderDeviceQr();
         log("已载入设备「" + (body.name || id) + "」的 WireGuard conf", "info");
@@ -3113,7 +3170,7 @@
 
         if (el.btnDevAdd) el.btnDevAdd.addEventListener("click", runSafely(addDevice));
         if (el.btnDevConfClose) el.btnDevConfClose.addEventListener("click", runSafely(closeDeviceConf));
-        if (el.btnDevEndpointApply) el.btnDevEndpointApply.addEventListener("click", runSafely(applyDeviceEndpoint));
+        if (el.devEndpoint) el.devEndpoint.addEventListener("change", runSafely(previewDeviceEndpoint));
         if (el.btnDevConfCopy) el.btnDevConfCopy.addEventListener("click", function () {
             copyDeviceConf(el.btnDevConfCopy);
         });

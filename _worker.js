@@ -39,7 +39,7 @@ const Version = '1.0', Build = '2026-12-30 19:12:11';
  *   DELETE /api/chain?id=...  删除指定 id 的链式落地节点
  *   GET  /api/devices         附加设备列表（脱敏摘要）
  *   POST /api/devices/add     注册一台附加设备（body: {name}）
- *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 可覆盖端点，?save=1 持久化，?raw=1 返回纯文本）
+ *   GET  /api/devices/<id>/conf     某台设备的 WireGuard conf（?endpoint=host:port 指定端点（不保存），?raw=1 返回纯文本）
  *   POST /api/devices/<id>/remove   删除附加设备（仅本地记录）
  *   POST /api/devices/<id>/rename   重命名附加设备（body: {name}）
  *   GET  /sub?token=...       订阅配置（按 UA 分流：UA 含 shadowrocket 返回小火箭订阅，
@@ -4386,7 +4386,6 @@ function deviceSummary(d) {
         id: d.id,
         name: d.name || "",
         addressV4: d.addressV4 || "",
-        endpoint: d.endpoint || "",
         created: Number(d.created) || 0,
     };
 }
@@ -4414,14 +4413,80 @@ function renderDeviceConf(d, endpoint) {
     ].join("\n");
 }
 
-/** 设备 conf 的默认 Endpoint：AmneziaWG 端点配置展开出的第一条 ip:port。 */
-async function defaultDeviceEndpoint(env, ua) {
+/** IPv4 CIDR 的确定性首主机地址（network+1；/31 /32 取 network），非法返回 null。 */
+function firstHostFromCidr(text) {
+    const m = /^([^/\s]+)\/(\d{1,2})$/.exec(String(text || "").trim());
+    if (!m) return null;
+    const base = parseIpv4(m[1]);
+    if (base === null) return null;
+    const prefix = Number(m[2]);
+    if (!Number.isInteger(prefix) || prefix < 0 || prefix > IPV4_PREFIX_MAX) return null;
+    const hostBits = IPV4_PREFIX_MAX - prefix;
+    const size = Math.pow(2, hostBits);
+    const hostMask = size - 1;
+    const network = (base & ~hostMask) >>> 0;
+    const first = prefix <= 30 ? network + 1 : network;
+    return formatIpv4(first >>> 0);
+}
+
+/**
+ * 设备 conf 的 Endpoint 候选列表（下拉框用）。
+ * 对 AmneziaWG 端点配置做**确定性**展开：CIDR 条目取网段首主机（network+1），
+ * 端口交叉 ports 列表（自带显式端口的条目只出 1 个）。这样每次刷新选项稳定，
+ * 不会像订阅生成那样随机取主机地址。
+ */
+// 各 WARP 入口 host 的 colo（2026-12-19 从家里 99.1 以家宽视角实测：https://<ip>/cdn-cgi/trace，SNI=cloudflare.com）。
+// anycast 网络下你落到哪个 colo 取决于你的网络到 CF 的路由 —— 换个网络/运营商可能不同，仅当参考。
+const DEVICE_ENDPOINT_COLOS = {
+    "8.6.112.1": "SJC",
+    "8.35.211.1": "SJC",
+    "8.39.125.1": "LAX",
+    "8.39.204.1": "LAX",
+    "8.39.214.1": "LAX",
+    "8.47.69.1": "LAX",
+    "162.159.192.1": "LAX",
+    "162.159.195.1": "SJC",
+    "188.114.96.1": "LAX",
+    "188.114.97.1": "SJC",
+    "188.114.98.1": "LAX",
+    "188.114.99.1": "LAX",
+    "162.159.198.1": "LAX",
+    "162.159.199.1": "LAX",
+    "engage.cloudflareclient.com": "LAX"   // DNS 解析到 162.159.192.1
+};
+
+// 设备 conf 的默认 Endpoint（「默认（自动）」用的）：官方 WARP 客户端同款域名，
+// DNS 解析到 CF anycast 池（当前 162.159.192.1），不用写死单个 IP。
+const DEVICE_DEFAULT_ENDPOINT = "engage.cloudflareclient.com:4500";
+
+async function deviceEndpointOptions(env, ua) {
     try {
         const endpoints = await resolveEndpoints(env, ua);
-        const list = expandEndpoints(PROTOCOL_AWG, null, endpoints);
-        if (list.length) return `${list[0].ip}:${list[0].port}`;
-    } catch { /* 回退内置缺省 */ }
-    return `${AWG_DEFAULT_IP}:${AWG_DEFAULT_PORT}`;
+        const cfg = endpointConfig(PROTOCOL_AWG, endpoints) || {};
+        const rawIps = Array.isArray(cfg.ips) ? cfg.ips : [];
+        const rawPorts = Array.isArray(cfg.ports) && cfg.ports.length ? cfg.ports : [AWG_DEFAULT_PORT];
+
+        const out = [];
+        const seen = new Set();
+        const add = (host, port) => {
+            const s = `${host}:${port}`;
+            if (!seen.has(s)) { seen.add(s); out.push(s); }
+        };
+
+        for (const entry of rawIps) {
+            const preset = explicitPortOf(entry);
+            let ip = parseEndpoint(entry, AWG_DEFAULT_PORT, { ip: AWG_DEFAULT_IP, port: AWG_DEFAULT_PORT }).ip;
+            if (ip.includes("/")) ip = firstHostFromCidr(ip) || AWG_DEFAULT_IP;
+            if (preset > 0) {
+                add(ip, preset);
+            } else {
+                for (const p of rawPorts) add(ip, normalizePort(p) || AWG_DEFAULT_PORT);
+            }
+        }
+        return out;
+    } catch {
+        return [];
+    }
 }
 
 /** 校验 Endpoint 查询参数（host:port，仅允许常规字符；非法返回空串）。 */
@@ -4485,21 +4550,17 @@ async function handleDeviceConf(env, url, id, ua) {
     const record = list.find((d) => d.id === id);
     if (!record) return json({ ok: false, error: "设备不存在" }, 404);
 
-    let endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint"));
-    if (url.searchParams.get("save") === "1") {
-        // 保存自定义 Endpoint（空值表示清掉自定义、回落到默认端点）
-        if (endpoint) record.endpoint = endpoint;
-        else delete record.endpoint;
-        await saveDevices(env, list);
-    }
-    if (!endpoint) endpoint = sanitizeDeviceEndpoint(record.endpoint) || await defaultDeviceEndpoint(env, ua);
+    const options = await deviceEndpointOptions(env, ua);
+
+    // Endpoint 不保存：只用下拉框当前选的值（?endpoint=），缺省用内置默认域名，实时渲染对应 conf
+    const endpoint = sanitizeDeviceEndpoint(url.searchParams.get("endpoint")) || DEVICE_DEFAULT_ENDPOINT;
 
     const conf = renderDeviceConf(record, endpoint);
 
     if (url.searchParams.get("raw") === "1") {
         return new Response(conf, { status: 200, headers: TEXT_HEADERS });
     }
-    return json({ ok: true, id: record.id, name: record.name || "", endpoint, conf });
+    return json({ ok: true, id: record.id, name: record.name || "", endpoint, endpoints: options, endpointColos: DEVICE_ENDPOINT_COLOS, defaultEndpoint: DEVICE_DEFAULT_ENDPOINT, conf });
 }
 
 async function handleDeviceRename(env, request, id) {

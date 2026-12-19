@@ -305,8 +305,9 @@ YAML 订阅在生成时同步取一份 VPN Gate 的公共中继列表，渲染�
 | GET | `/api/keys` | 是 | 导出完整凭证（**唯一含私钥的接口**） |
 | GET | `/api/devices` | 是 | 附加设备列表（脱敏摘要：`id` / `name` / `addressV4` / `created`） |
 | POST | `/api/devices/add` | 是 | 注册一台附加设备（body `{"name":"手机2"}`；每次调用注册一份新的 WARP WireGuard 凭据） |
-| GET | `/api/devices/<id>/conf` | 是 | 该设备的 WireGuard conf：JSON `{ok,id,name,endpoint,conf}`；`?endpoint=host:port` 覆盖端点，`?raw=1` 返回纯 `text/plain` |
+| GET | `/api/devices/<id>/conf` | 是 | 该设备的 WireGuard conf：JSON `{ok,id,name,endpoint,conf}`；`?endpoint=host:port` 覆盖端点，`?save=1` 持久化（空值=清掉自定义回落默认），`?raw=1` 返回纯 `text/plain` |
 | POST | `/api/devices/<id>/remove` | 是 | 删除附加设备（仅删本地记录；不影响主凭证与订阅） |
+| POST | `/api/devices/<id>/rename` | 是 | 重命名附加设备（body `{"name":"..."}`） |
 | GET | `/sub?token=...` | token | 订阅配置；token 缺失/错误一律 404，不返回任何提示。按请求 UA 分流：UA 小写包含 `shadowrocket` 返回小火箭订阅（`wg://` / `masque://` 链接的 Base64 列表，`text/plain`），其余 UA 返回 mihomo YAML；来源 IP 为 IPv6（优先 `CF-Connecting-IP`，缺失回退 `X-Forwarded-For` 首项 / `X-Real-IP` 判定）时追加各协议 `ipv6s` 补充节点，否则保持原 IPv4 输出不变 |
 | GET | `/stats` | 否 | 公开统计（免鉴权、不读 KV）：实时拉取 `ips.json`（透传访问者请求的 `User-Agent`，请求未带 UA 时不主动设置）后返回 JSON，示例 `{"ok":true,"AmneziaWG":60,"MASQUE_H2":14,"MASQUE_H3":28,"total":102}` —— `AmneziaWG` / `MASQUE_H2` / `MASQUE_H3` 为各协议节点数（字段名即协议原名），`total` 为合计（`application/json; charset=utf-8`、`Cache-Control: no-store`）；`/api/stats` 为同义别名，只接受 GET / HEAD（HEAD 同头无正文），其它方法 405 |
 | GET | `/admin` | 是 | 301 → `/admin/` |

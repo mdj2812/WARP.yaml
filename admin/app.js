@@ -36,7 +36,9 @@
         logs: [],
         running: false,      // 初始化流程是否运行中
         activeStep: null,    // 当前步骤 id（wg / masque）
-        redirected: false    // 已触发过会话失效跳转，避免重复跳转
+        redirected: false,   // 已触发过会话失效跳转，避免重复跳转
+        devices: [],         // 附加设备列表（脱敏摘要）
+        deviceConf: null     // 当前展开的设备 conf：{id, name, conf}
     };
 
     /* ------------------------------ DOM 引用 ------------------------------ */
@@ -93,6 +95,18 @@
         btnInitIcon: $("btn-init-icon"),
         btnInitSpinner: $("btn-init-spinner"),
         btnInitText: $("btn-init-text"),
+
+        devBadge: $("dev-badge"),
+        devBadgeText: $("dev-badge-text"),
+        devName: $("dev-name"),
+        btnDevAdd: $("btn-dev-add"),
+        devList: $("dev-list"),
+        devConfWrap: $("dev-conf-wrap"),
+        devConfTitle: $("dev-conf-title"),
+        devConfText: $("dev-conf-text"),
+        devQrBox: $("dev-qr-box"),
+        btnDevConfCopy: $("btn-dev-conf-copy"),
+        btnDevConfClose: $("btn-dev-conf-close"),
 
         logList: $("log-list"),
         logCount: $("log-count"),
@@ -642,6 +656,7 @@
         await loadStatus(quiet);
         await loadSubToken();
         await loadStats();
+        await loadDevices();
         renderData();
     }
 
@@ -1695,6 +1710,216 @@
         }
     }
 
+    /* ------------------------------ 附加设备 ------------------------------ */
+
+    /** 读取附加设备列表并渲染（失败只写日志，不阻断面板其它部分）。 */
+    async function loadDevices() {
+        var r = null;
+        try {
+            r = await api("/api/devices");
+        } catch (e) {
+            log("读取附加设备失败：" + (e && e.message ? e.message : e), "err");
+            return;
+        }
+        if (!r.ok) {
+            log("读取附加设备失败：" + errOf(r), "err");
+            return;
+        }
+        state.devices = (r.body && r.body.devices) || [];
+        renderDevices();
+    }
+
+    /** 渲染附加设备列表与计数徽标。 */
+    function renderDevices() {
+        if (!el.devList) return;
+        var list = state.devices || [];
+        if (el.devBadgeText) el.devBadgeText.textContent = list.length ? list.length + " 台" : "暂无设备";
+        el.devList.textContent = "";
+        if (!list.length) {
+            var empty = document.createElement("p");
+            empty.className = "dev-empty";
+            empty.textContent = "还没有附加设备。输入名字点「添加设备」会注册一份新的 WARP WireGuard 凭据。";
+            el.devList.appendChild(empty);
+            return;
+        }
+        for (var i = 0; i < list.length; i++) {
+            (function (d) {
+                var row = document.createElement("article");
+                row.className = "dev-card";
+
+                var info = document.createElement("div");
+                info.className = "dev-info";
+                var nm = document.createElement("h3");
+                nm.className = "dev-name";
+                nm.textContent = d.name || "未命名设备";
+                var meta = document.createElement("p");
+                meta.className = "dev-meta";
+                meta.textContent = (d.addressV4 ? d.addressV4 + " · " : "") + fmtDateTime(d.created);
+                info.appendChild(nm);
+                info.appendChild(meta);
+
+                var acts = document.createElement("div");
+                acts.className = "dev-actions";
+
+                var bConf = document.createElement("button");
+                bConf.type = "button";
+                bConf.className = "mini-btn";
+                bConf.textContent = "配置";
+                bConf.addEventListener("click", function () {
+                    loadDeviceConf(d.id).catch(function (e) {
+                        log("读取设备配置失败：" + (e && e.message ? e.message : e), "err");
+                    });
+                });
+
+                var bDel = document.createElement("button");
+                bDel.type = "button";
+                bDel.className = "mini-btn";
+                bDel.textContent = "删除";
+                bDel.addEventListener("click", function () {
+                    removeDevice(d).catch(function (e) {
+                        log("删除设备失败：" + (e && e.message ? e.message : e), "err");
+                    });
+                });
+
+                acts.appendChild(bConf);
+                acts.appendChild(bDel);
+                row.appendChild(info);
+                row.appendChild(acts);
+                el.devList.appendChild(row);
+            })(list[i]);
+        }
+    }
+
+    /** 展示某台设备的 conf（文本 + 二维码）。 */
+    async function loadDeviceConf(id) {
+        var r = await api("/api/devices/" + encodeURIComponent(id) + "/conf");
+        if (!r.ok) {
+            log("读取设备配置失败：" + errOf(r), "err");
+            toast("读取设备配置失败：" + errOf(r), "err");
+            return;
+        }
+        var body = r.body || {};
+        state.deviceConf = { id: body.id || id, name: body.name || "", conf: body.conf || "" };
+        el.devConfWrap.hidden = false;
+        el.devConfTitle.textContent = (body.name || "设备") + " · WireGuard conf";
+        el.devConfText.textContent = body.conf || "";
+        renderDeviceQr();
+        log("已载入设备「" + (body.name || id) + "」的 WireGuard conf", "info");
+    }
+
+    function renderDeviceQr() {
+        if (!el.devQrBox) return;
+        el.devQrBox.textContent = "";
+        if (!state.deviceConf || !state.deviceConf.conf) return;
+        if (!window.WarpQR || typeof window.WarpQR.toSvg !== "function") {
+            log("二维码组件未加载，已跳过设备二维码生成", "err");
+            return;
+        }
+        try {
+            var svg = window.WarpQR.toSvg(state.deviceConf.conf, {
+                margin: 2,
+                scale: 5,
+                dark: "#11171e",
+                light: "#ffffff"
+            });
+            el.devQrBox.innerHTML = svg;
+        } catch (e) {
+            log("生成设备二维码失败：" + (e && e.message ? e.message : e), "err");
+        }
+    }
+
+    function closeDeviceConf() {
+        state.deviceConf = null;
+        el.devConfWrap.hidden = true;
+        el.devConfText.textContent = "";
+        el.devQrBox.textContent = "";
+    }
+
+    async function copyDeviceConf(btn) {
+        if (!state.deviceConf || !state.deviceConf.conf) {
+            toast("尚未载入设备配置", "info");
+            return;
+        }
+        var ok = await copyText(state.deviceConf.conf);
+        if (ok) {
+            log("设备 conf 已复制到剪贴板", "ok");
+            toast("设备 conf 已复制", "ok");
+            flashCopied(btn);
+        } else {
+            log("设备 conf 复制失败，请手动选中文本复制", "err");
+            toast("复制失败，请手动选中文本复制", "err");
+        }
+    }
+
+    /** 添加一台新设备：POST /api/devices/add → 重新拉列表 → 直接展开它的 conf。 */
+    async function addDevice() {
+        if (state.running) {
+            toast("初始化流程运行中，请稍候", "info");
+            return;
+        }
+        var name = (el.devName.value || "").trim();
+        if (!name) {
+            toast("先给设备起个名字", "info");
+            el.devName.focus();
+            return;
+        }
+        el.btnDevAdd.disabled = true;
+        var span = el.btnDevAdd.querySelector("span");
+        if (span) span.textContent = "注册中…";
+        log("正在注册新设备「" + name + "」…", "info");
+        try {
+            var r = await api("/api/devices/add", { method: "POST", body: { name: name } });
+            if (!r.ok) {
+                log("添加设备失败：" + errOf(r), "err");
+                toast("添加设备失败：" + errOf(r), "err");
+                return;
+            }
+            el.devName.value = "";
+            log("设备「" + name + "」已注册", "ok");
+            toast("设备已添加", "ok");
+            await loadDevices();
+            var dev = r.body && r.body.device;
+            if (dev && dev.id) await loadDeviceConf(dev.id);
+        } catch (e) {
+            log("添加设备失败：" + (e && e.message ? e.message : e), "err");
+            toast("添加设备失败，请稍后重试", "err");
+        } finally {
+            if (span) span.textContent = "添加设备";
+            el.btnDevAdd.disabled = false;
+        }
+    }
+
+    /** 删除一台附加设备（确认弹窗 → POST remove → 刷新列表）。 */
+    async function removeDevice(d) {
+        var ok = await openConfirm({
+            kicker: "Device",
+            icon: "i-trash",
+            iconClass: "is-danger",
+            title: "删除设备「" + (d.name || "未命名设备") + "」？",
+            desc: "只删除面板里的这份设备凭据，已导入客户端的 conf 将无法再使用。",
+            impactTitle: "影响范围",
+            impact: [
+                { text: "该设备的 conf / 二维码立即作废", icon: "i-alert-triangle", tone: "is-danger" },
+                { text: "不影响订阅链接与主凭证", icon: "i-check-circle", tone: "is-accent" }
+            ],
+            confirmText: "删除设备",
+            confirmClass: "btn-danger-solid",
+            cancelText: "取消"
+        });
+        if (!ok) return;
+
+        var r = await api("/api/devices/" + encodeURIComponent(d.id) + "/remove", { method: "POST" });
+        if (!r.ok) {
+            log("删除设备失败：" + errOf(r), "err");
+            toast("删除设备失败：" + errOf(r), "err");
+            return;
+        }
+        log("设备「" + (d.name || d.id) + "」已删除", "ok");
+        toast("设备已删除", "ok");
+        if (state.deviceConf && state.deviceConf.id === d.id) closeDeviceConf();
+        await loadDevices();
+    }
+
     /* ------------------------------ 刷新 ------------------------------ */
 
     async function refreshStatus() {
@@ -1759,6 +1984,12 @@
         el.btnCopyLogs.addEventListener("click", runSafely(copyLogs));
         el.btnClearLogs.addEventListener("click", runSafely(clearLogs));
 
+        if (el.btnDevAdd) el.btnDevAdd.addEventListener("click", runSafely(addDevice));
+        if (el.btnDevConfClose) el.btnDevConfClose.addEventListener("click", runSafely(closeDeviceConf));
+        if (el.btnDevConfCopy) el.btnDevConfCopy.addEventListener("click", function () {
+            copyDeviceConf(el.btnDevConfCopy);
+        });
+
         var actions = document.querySelectorAll("[data-action]");
         for (var i = 0; i < actions.length; i++) {
             (function (btn) {
@@ -1786,6 +2017,7 @@
                 log("凭证尚未注册，点击「初始化注册」开始初始化", "info");
             }
             await loadSubToken();
+            await loadDevices();
             renderQr(true);
             renderData();
         } catch (e) {

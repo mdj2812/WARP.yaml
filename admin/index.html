@@ -385,9 +385,6 @@
                     <div class="key-label-row">
                         <span class="key-label"><svg class="icon" aria-hidden="true"><use href="#i-qr"></use></svg><span id="dev-conf-title">设备配置</span></span>
                         <div class="key-actions">
-                            <button class="mini-btn" id="btn-dev-conf-copy" type="button">
-                                <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制 conf</span>
-                            </button>
                             <button class="mini-btn" id="btn-dev-conf-close" type="button">
                                 <svg class="icon" aria-hidden="true"><use href="#i-x"></use></svg><span>关闭</span>
                             </button>
@@ -399,7 +396,17 @@
                     </div>
                     <div class="dev-conf-grid">
                         <div class="dev-qr-box" id="dev-qr-box"></div>
-                        <pre class="dev-conf-text" id="dev-conf-text"></pre>
+                        <div class="dev-conf-col">
+                            <div class="key-label-row">
+                                <span class="key-label">WireGuard conf</span>
+                                <div class="key-actions">
+                                    <button class="mini-btn" id="btn-dev-conf-copy" type="button">
+                                        <svg class="icon" aria-hidden="true"><use href="#i-copy"></use></svg><span>复制 conf</span>
+                                    </button>
+                                </div>
+                            </div>
+                            <pre class="dev-conf-text" id="dev-conf-text"></pre>
+                        </div>
                     </div>
                 </div>
             </section>

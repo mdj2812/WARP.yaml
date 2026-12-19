@@ -2031,6 +2031,28 @@
         } catch (e) {
             log("生成设备二维码失败：" + (e && e.message ? e.message : e), "err");
         }
+        syncDeviceQrSize();
+    }
+
+    /**
+     * 让二维码方块与右侧 conf 文本框等高（上下边界对齐）。
+     * 二维码宽度会反过来影响 conf 文本是否换行 → 迭代到两边一致（最多 3 轮）。
+     * 窄屏（<=720px，conf 区会换行堆叠）时交回 CSS 的 170px 兜底尺寸。
+     */
+    function syncDeviceQrSize() {
+        if (!el.devQrBox || !el.devConfText) return;
+        if (window.matchMedia("(max-width: 720px)").matches) {
+            el.devQrBox.style.width = "";
+            el.devQrBox.style.height = "";
+            return;
+        }
+        for (var i = 0; i < 3; i++) {
+            var h = Math.round(el.devConfText.getBoundingClientRect().height);
+            if (!h) return;
+            if (Math.round(el.devQrBox.getBoundingClientRect().height) === h) break;
+            el.devQrBox.style.width = h + "px";
+            el.devQrBox.style.height = h + "px";
+        }
     }
 
     function closeDeviceConf() {
@@ -2196,6 +2218,9 @@
         if (el.devEndpoint) el.devEndpoint.addEventListener("change", runSafely(previewDeviceEndpoint));
         if (el.btnDevConfCopy) el.btnDevConfCopy.addEventListener("click", function () {
             copyDeviceConf(el.btnDevConfCopy);
+        });
+        window.addEventListener("resize", function () {
+            if (state.deviceConf) syncDeviceQrSize();
         });
 
         var actions = document.querySelectorAll("[data-action]");

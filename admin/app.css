@@ -2542,6 +2542,13 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
     .wf-note {
         max-width: none;
     }
+
+    /* 窄屏 conf 区会换行：二维码退回固定 170 方图，别被拉伸 */
+    .dev-qr-box {
+        width: 170px;
+        height: 170px;
+        align-self: flex-start;
+    }
 }
 
 @media (max-width: 640px) {
@@ -3044,6 +3051,7 @@ html[data-theme="dark"] .theme-toggle .icon-moon {
 
 .dev-qr-box {
     flex-shrink: 0;
+    /* 尺寸由 JS 同步成与右侧 conf 文本框同高同宽（见 syncDeviceQrSize）；这是兜底值 */
     width: 170px;
     height: 170px;
     padding: 6px;

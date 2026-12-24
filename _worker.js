@@ -3105,7 +3105,7 @@ function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, include
  *     每次 YAML /sub 都直读库存 + 实时请求上游：上游成功 → 先把最新版原样覆写进 KV
  *     （不设过期，上游故障期间库存也不会丢），再把「覆盖前库存 + 最新版」按 host|port
  *     去重合并下发；上游失败 → 不动 KV，只下发库存。
- *   - 拉取为流式读取 + 6s 超时：超时 / 读流中断时保留已完整收到的 CSV 行继续解析
+ *   - 拉取为流式读取 + 20s 超时：超时 / 读流中断时保留已完整收到的 CSV 行继续解析
  *     （上游慢响应下也能产出住宅节点）；完全无可用行 / 非 2xx / 连接失败按上游失败处理，
  *     不覆盖 KV（避免把可用库存清成空池）。
  *   - 每次拉取（即每次 YAML 订阅）在返回前输出且仅输出一条 `[vpngate] {json}` 日志：
@@ -3123,8 +3123,11 @@ const VPNGATE_API_URL = "https://www.vpngate.net/api/iphone/";
  * 也是响应侧合并前的每边上限——响应 = 库存（≤24）+ 最新版（≤24）去重后最多 48 个。
  */
 const VPNGATE_MAX_NODES = 24;
-/** 拉取 VPN Gate API 的超时（毫秒）；超时后保留流式读取中已完整收到的 CSV 行。 */
-const VPNGATE_TIMEOUT_MS = 6000;
+/**
+ * 拉取 VPN Gate API 的超时（毫秒）；超时后保留流式读取中已完整收到的 CSV 行。
+ * fork 调整：6000 太短，VPN Gate 慢时整份 CSV 需 7-8s，超时会导致库存与最新版均为空。
+ */
+const VPNGATE_TIMEOUT_MS = 20000;
 /** 落地节点块 dialer-proxy 固定指向的分组（WARP 载体，组名带 emoji）。 */
 const VPNGATE_DIALER_PROXY = "🚀 节点选择";
 /** 落地节点命名的类别后缀：家宽（普通节点，排序靠前）与机房（public-vpn 前缀的节点）。 */
@@ -3741,7 +3744,7 @@ function renderVpnGateProxy(node) {
 }
 
 /**
- * 拉取 VPN Gate API 的 CSV 正文（6s 超时，仅 2xx 视为成功）。
+ * 拉取 VPN Gate API 的 CSV 正文（20s 超时，仅 2xx 视为成功）。
  * 流式读取响应体并逐块累积成文本：
  *   - 正常读完：返回完整 CSV 正文（与 res.text() 等价）；
  *   - 超时 / 读流中断（含 AbortError）：不丢弃已收到的数据，截到最后一个换行符为止

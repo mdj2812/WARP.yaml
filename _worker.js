@@ -2544,8 +2544,8 @@ function 生成Shadowrocket订阅(wg, masque, endpoints = CFG.endpoints, include
 const VPNGATE_API_URL = "https://www.vpngate.net/api/iphone/";
 /** 单次订阅最多注入的落地节点数（与上游客户端连接候选上限一致）。 */
 const VPNGATE_MAX_NODES = 24;
-/** 拉取 VPN Gate API 的超时（毫秒）。 */
-const VPNGATE_TIMEOUT_MS = 6000;
+/** 拉取 VPN Gate API 的超时（毫秒）。fork 调整：6000 太短，VPN Gate 慢时整份 CSV 需 7-8s，会超时→池子为空。 */
+const VPNGATE_TIMEOUT_MS = 20000;
 /** 节点池成功结果的 KV 缓存时长（秒）。 */
 const VPNGATE_CACHE_TTL = 10800;
 /** 拉取失败 / 0 个有效节点时的负缓存时长（秒），避免每次拉订阅都打上游。 */
